@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}{{ category.name }} books{% endblock %}
+
+{% block content %}
+    {# CSS for this page: lays the books out in a grid of cards. #}
+    <style>
+        .book-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 20px;
+        }
+        .book {
+            text-align: center;
+        }
+        .book img {
+            height: 160px;
+        }
+    </style>
+
+    <h1>{{ category.name }}</h1>
+    <p>{{ books | length }} books scraped just now from books.toscrape.com</p>
+
+    <div class="book-grid">
+    {% for book in books %}
+        <div class="book">
+            <img src="{{ book.image }}" alt="Cover of {{ book.title }}">
+            <p>{{ book.title }}</p>
+            <p><strong>{{ book.price }}</strong></p>
+        </div>
+    {% endfor %}
+    </div>
+
+    <p><a href="{{ url_for('books') }}">Back to all topics</a></p>
+{% endblock %}

@@ -1,0 +1,7 @@
+# Python's compiled files: made automatically, not needed in Git
+__pycache__/
+*.pyc
+
+# The saved Medium tutorial page: personal copy, not part of the app
+Tutorial.html
+Tutorial_files/

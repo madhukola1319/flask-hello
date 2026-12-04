@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Books{% endblock %}
+
+{% block content %}
+    {# CSS for this page: lays the topics out in a grid of cards. #}
+    <style>
+        .topic-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 20px;
+        }
+        .topic {
+            text-align: center;
+            text-decoration: none;   /* no underline on the whole card */
+            color: inherit;
+            padding: 10px;
+            border-radius: 8px;
+        }
+        .topic:hover {
+            background: #eee;        /* light grey when the mouse is over it */
+        }
+        .topic img {
+            height: 160px;
+        }
+        .topic-name {
+            font-weight: bold;
+            color: #1a0dab;
+        }
+    </style>
+
+    <h1>Books</h1>
+    <p>Choose a topic to see its books (from books.toscrape.com).
+       Each picture is the cover of the topic's first book.</p>
+
+    <div class="topic-grid">
+    {% for category in categories %}
+        {# The whole card is one link, so clicking the picture works too. #}
+        <a class="topic" href="{{ url_for('book_category', slug=category.slug) }}">
+            <img src="{{ category.cover }}" alt="">
+            <p class="topic-name">{{ category.name }}</p>
+            <p>{{ category.count }} {{ "book" if category.count == 1 else "books" }}</p>
+        </a>
+    {% endfor %}
+    </div>
+{% endblock %}
