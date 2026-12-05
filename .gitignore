@@ -1,3 +1,6 @@
+# Secret settings (the database password): never upload this to GitHub
+.env
+
 # Python's compiled files: made automatically, not needed in Git
 __pycache__/
 *.pyc
