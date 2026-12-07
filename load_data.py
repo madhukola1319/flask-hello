@@ -39,34 +39,75 @@ def price_number(price_text):
 
 
 def save_everything(categories, book_lists, quotes, authors):
-    """Replace the saved books and quotes with freshly scraped ones."""
-    # Delete the old rows first. The "many" sides go first, because a book
-    # can't point at a category that no longer exists.
-    # DELETE FROM quotes; DELETE FROM authors; ...
-    Quote.query.delete()
-    Author.query.delete()
-    Book.query.delete()
-    Category.query.delete()
+    """Bring the saved books and quotes in line with freshly scraped ones.
+
+    Rows that are already saved are UPDATED, not deleted and added again,
+    so they keep their id. That matters because favourites point at those
+    ids: a refresh must not wipe everyone's favourites.
+
+    Each row is matched by something that doesn't change:
+      a topic by its slug,  a book by its topic + title,
+      an author by slug,    a quote by its author + text.
+    Anything no longer on the website is deleted (with its favourites).
+    """
+    # --- Topics and their books ---
+    # A dictionary from slug to the saved topic, for quick lookups.
+    old_topics = {t.slug: t for t in Category.query.all()}
 
     for c, books in zip(categories, book_lists):
-        category = Category(slug=c["slug"], name=c["name"], cover=c["cover"])
-        # Adding books to category.books fills in each book's category_id
-        # for us when it's saved.
-        for b in books:
-            category.books.append(Book(title=b["title"],
-                                       price=price_number(b["price"]),
-                                       image=b["image"]))
-        db.session.add(category)
+        # .pop() takes the topic out of the dictionary, so whatever is
+        # left at the end is no longer on the website.
+        topic = old_topics.pop(c["slug"], None)
+        if topic is None:
+            topic = Category(slug=c["slug"])   # new topic: INSERT
+            db.session.add(topic)
+        topic.name = c["name"]                 # saved topic: UPDATE
+        topic.cover = c["cover"]
 
+        # A topic can list the same title twice (it happens!), so each
+        # title maps to a LIST of saved books, matched first to first.
+        old_books = {}
+        for book in topic.books:
+            old_books.setdefault(book.title, []).append(book)
+        new_list = []
+        for b in books:
+            same_title = old_books.get(b["title"])
+            book = same_title.pop(0) if same_title else Book(title=b["title"])
+            book.price = price_number(b["price"])
+            book.image = b["image"]
+            new_list.append(book)
+        # Books not in new_list are "orphans": delete-orphan deletes them.
+        topic.books = new_list
+
+    for gone in old_topics.values():
+        db.session.delete(gone)                # and its books, by cascade
+
+    # --- Authors and their quotes ---
+    old_authors = {a.slug: a for a in Author.query.all()}
     author_by_slug = {}
     for a in authors:
-        author = Author(slug=a["slug"], name=a["name"], image=a["image"])
+        author = old_authors.pop(a["slug"], None)
+        if author is None:
+            author = Author(slug=a["slug"])
+            db.session.add(author)
+        author.name = a["name"]
+        author.image = a["image"]
         author_by_slug[a["slug"]] = author
-        db.session.add(author)
 
+    for gone in old_authors.values():
+        db.session.delete(gone)
+
+    # Group the scraped quotes by author, then match them like the books.
+    new_quotes = {slug: [] for slug in author_by_slug}
     for q in quotes:
-        db.session.add(Quote(text=q["text"],
-                             author=author_by_slug[q["author_slug"]]))
+        new_quotes[q["author_slug"]].append(q["text"])
+    for slug, texts in new_quotes.items():
+        author = author_by_slug[slug]
+        old_quotes = {}
+        for quote in author.quotes:
+            old_quotes.setdefault(quote.text, []).append(quote)
+        author.quotes = [old_quotes[text].pop(0) if old_quotes.get(text)
+                         else Quote(text=text) for text in texts]
 
     # Everything above is ONE transaction: it's all saved together here.
     # If anything had failed, nothing would change and the old data stays.

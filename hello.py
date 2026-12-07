@@ -396,7 +396,8 @@ def books():
         found = (Book.query.join(Category)
                  .filter(Book.title.ilike(contains(q), escape="\\"))
                  .order_by(Book.title).all())
-        return render_template("books.html", q=q, found=found)
+        return render_template("books.html", q=q, found=found,
+                               fav_ids=favourite_ids("books"))
 
     # The topics, each with how many books it has, in ONE query:
     # SELECT categories.*, COUNT(books.id) FROM categories
@@ -415,7 +416,8 @@ def book_category(slug):
     category = Category.query.filter_by(slug=slug).first_or_404()
     # category.books follows the link to this topic's books.
     return render_template("book_category.html",
-                           category=category, books=category.books)
+                           category=category, books=category.books,
+                           fav_ids=favourite_ids("books"))
 
 
 # --- Quotes --------------------------------------------------------------------
@@ -429,7 +431,8 @@ def quotes():
                  .filter(or_(Quote.text.ilike(contains(q), escape="\\"),
                              Author.name.ilike(contains(q), escape="\\")))
                  .order_by(Author.name, Quote.id).all())
-        return render_template("quotes.html", q=q, found=found)
+        return render_template("quotes.html", q=q, found=found,
+                               fav_ids=favourite_ids("quotes"))
 
     # The authors, each with their number of quotes (as for the topics).
     authors = (db.session.query(Author, func.count(Quote.id))
@@ -442,7 +445,66 @@ def quotes():
 def author_quotes(author_slug):
     author = Author.query.filter_by(slug=author_slug).first_or_404()
     return render_template("author_quotes.html",
-                           author=author, quotes=author.quotes)
+                           author=author, quotes=author.quotes,
+                           fav_ids=favourite_ids("quotes"))
+
+
+# --- Favourites -----------------------------------------------------------------
+
+def favourite_ids(kind):
+    """The ids of the logged-in user's favourite "books" or "quotes", as a
+    set, so a page can show a full heart for each one: {17, 240, ...}.
+    Nobody logged in means no favourites."""
+    if not current_user.is_authenticated:
+        return set()
+    items = (current_user.favourite_books if kind == "books"
+             else current_user.favourite_quotes)
+    return {item.id for item in items}
+
+
+def toggle_favourite(favourites, item):
+    """Save the item as a favourite, or un-save it if it already is one.
+
+    favourites is a list such as current_user.favourite_books. append()
+    adds a row to the link table:   INSERT INTO favourite_books ...
+    remove() deletes that row:      DELETE FROM favourite_books WHERE ...
+    """
+    if item in favourites:
+        favourites.remove(item)
+    else:
+        favourites.append(item)
+    db.session.commit()
+
+    # Go back to the page the heart was clicked on (sent in the form).
+    next_page = request.form.get("next", "")
+    return redirect(next_page if is_safe_next(next_page)
+                    else url_for("favourites"))
+
+
+@app.route("/books/<int:item_id>/favourite", methods=["POST"])
+@login_required
+def toggle_book_favourite(item_id):
+    return toggle_favourite(current_user.favourite_books,
+                            db.get_or_404(Book, item_id))
+
+
+@app.route("/quotes/<int:item_id>/favourite", methods=["POST"])
+@login_required
+def toggle_quote_favourite(item_id):
+    return toggle_favourite(current_user.favourite_quotes,
+                            db.get_or_404(Quote, item_id))
+
+
+@app.route("/favourites")
+@login_required
+def favourites():
+    # Everything on this page is a favourite, so every heart is full.
+    return render_template(
+        "favourites.html",
+        books=current_user.favourite_books,
+        quotes=current_user.favourite_quotes,
+        book_fav_ids={b.id for b in current_user.favourite_books},
+        quote_fav_ids={q.id for q in current_user.favourite_quotes})
 
 
 # This runs only when you type "python hello.py" on your own computer.

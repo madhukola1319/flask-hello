@@ -65,6 +65,16 @@ class User(UserMixin, db.Model):
     username = db.Column(db.String(50), nullable=False, unique=True)
     password_hash = db.Column(db.String(255), nullable=False)
 
+    # The user's favourites, through the link tables below ("secondary").
+    # user.favourite_books is a list: append() saves a favourite,
+    # remove() un-saves it.
+    favourite_books = db.relationship(
+        "Book", secondary="favourite_books", back_populates="favourited_by",
+        order_by="Book.title")
+    favourite_quotes = db.relationship(
+        "Quote", secondary="favourite_quotes", back_populates="favourited_by",
+        order_by="Quote.id")
+
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
 
@@ -98,8 +108,10 @@ class Category(db.Model):
     cover = db.Column(db.String(500), nullable=True)   # first book's cover
 
     # order_by keeps the books in the order they were saved (site order).
+    # cascade="all, delete-orphan": a book removed from category.books
+    # (or whose category is deleted) is deleted too.
     books = db.relationship("Book", back_populates="category",
-                            order_by="Book.id")
+                            order_by="Book.id", cascade="all, delete-orphan")
 
     def __repr__(self):
         return f"<Category {self.name}>"
@@ -119,6 +131,9 @@ class Book(db.Model):
     image = db.Column(db.String(500), nullable=True)
 
     category = db.relationship("Category", back_populates="books")
+    # The users who saved this book as a favourite.
+    favourited_by = db.relationship(
+        "User", secondary="favourite_books", back_populates="favourite_books")
 
     def __repr__(self):
         return f"<Book {self.title}>"
@@ -135,7 +150,7 @@ class Author(db.Model):
     image = db.Column(db.String(500), nullable=True)   # Wikipedia photo
 
     quotes = db.relationship("Quote", back_populates="author",
-                             order_by="Quote.id")
+                             order_by="Quote.id", cascade="all, delete-orphan")
 
     def __repr__(self):
         return f"<Author {self.name}>"
@@ -150,9 +165,46 @@ class Quote(db.Model):
     text = db.Column(db.Text, nullable=False)
 
     author = db.relationship("Author", back_populates="quotes")
+    favourited_by = db.relationship(
+        "User", secondary="favourite_quotes", back_populates="favourite_quotes")
 
     def __repr__(self):
         return f"<Quote {self.text[:30]}>"
+
+
+# --- Favourites: link tables -----------------------------------------------------
+# A user can save many books, and a book can be saved by many users: a
+# "many-to-many" link. That needs a table in the middle, where each row
+# is one pair (this user saved this book):
+#
+#   users 1 ---< favourite_books >--- 1 books
+#
+#   user_id | book_id
+#   --------+--------
+#         1 |      17     <- user 1 saved book 17
+#         1 |     240
+#         2 |      17     <- user 2 saved book 17 too
+#
+# Both columns together are the primary key, so the same pair can't be
+# saved twice. ondelete="CASCADE": if the book (or user) is deleted, the
+# database deletes its rows here too.
+# These are plain tables (db.Table), not classes: they only hold links.
+
+favourite_books = db.Table(
+    "favourite_books",
+    db.Column("user_id", db.Integer,
+              db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    db.Column("book_id", db.Integer,
+              db.ForeignKey("books.id", ondelete="CASCADE"), primary_key=True),
+)
+
+favourite_quotes = db.Table(
+    "favourite_quotes",
+    db.Column("user_id", db.Integer,
+              db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    db.Column("quote_id", db.Integer,
+              db.ForeignKey("quotes.id", ondelete="CASCADE"), primary_key=True),
+)
 
 
 # The members the table starts with, the first time the app runs.

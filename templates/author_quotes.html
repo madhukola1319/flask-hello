@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_heart.html" import heart with context %}
 
 {% block title %}{{ author.name }} quotes{% endblock %}
 
@@ -44,7 +45,8 @@
     </div>
 
     {% for quote in quotes %}
-        <blockquote>{{ quote.text }}</blockquote>
+        <blockquote id="quote-{{ quote.id }}">{{ quote.text }}
+            {{ heart("quote", quote.id, quote.id in fav_ids) }}</blockquote>
     {% endfor %}
 
     <p><a href="{{ url_for('quotes') }}">Back to all authors</a></p>

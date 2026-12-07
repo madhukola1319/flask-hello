@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_heart.html" import heart with context %}
 
 {% block title %}Quotes{% endblock %}
 
@@ -61,8 +62,9 @@
 
         {% for quote in found %}
             {# highlight (a filter in hello.py) marks the matching words. #}
-            <blockquote>
-                {{ quote.text | highlight(q) }}<br>
+            <blockquote id="quote-{{ quote.id }}">
+                {{ quote.text | highlight(q) }}
+                {{ heart("quote", quote.id, quote.id in fav_ids) }}<br>
                 <small>– <a href="{{ url_for('author_quotes', author_slug=quote.author.slug) }}">{{ quote.author.name | highlight(q) }}</a></small>
             </blockquote>
         {% endfor %}

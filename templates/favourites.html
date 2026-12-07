@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_heart.html" import heart with context %}
+
+{% block title %}My favourites{% endblock %}
+
+{% block content %}
+    <style>
+        .book-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 20px;
+        }
+        .book { text-align: center; }
+        .book img { height: 160px; }
+        blockquote {
+            border-left: 4px solid #ccc;
+            margin: 20px 0;
+            padding-left: 16px;
+            font-size: 18px;
+        }
+    </style>
+
+    <h1>♥ My favourites</h1>
+    <p>Click a ♥ to remove something from your favourites.</p>
+
+    <h2>Books ({{ books | length }})</h2>
+    {% if books %}
+        <div class="book-grid">
+        {% for book in books %}
+            <div class="book" id="book-{{ book.id }}">
+                <img src="{{ book.image }}" alt="Cover of {{ book.title }}">
+                <p>{{ book.title }}</p>
+                <p><strong>£{{ book.price }}</strong>
+                   {{ heart("book", book.id, book.id in book_fav_ids) }}</p>
+                <p><a href="{{ url_for('book_category', slug=book.category.slug) }}">{{ book.category.name }}</a></p>
+            </div>
+        {% endfor %}
+        </div>
+    {% else %}
+        <p>No favourite books yet. Find some on the <a href="{{ url_for('books') }}">Books</a> page.</p>
+    {% endif %}
+
+    <h2>Quotes ({{ quotes | length }})</h2>
+    {% for quote in quotes %}
+        <blockquote id="quote-{{ quote.id }}">
+            {{ quote.text }}
+            {{ heart("quote", quote.id, quote.id in quote_fav_ids) }}<br>
+            <small>– <a href="{{ url_for('author_quotes', author_slug=quote.author.slug) }}">{{ quote.author.name }}</a></small>
+        </blockquote>
+    {% else %}
+        <p>No favourite quotes yet. Find some on the <a href="{{ url_for('quotes') }}">Quotes</a> page.</p>
+    {% endfor %}
+{% endblock %}

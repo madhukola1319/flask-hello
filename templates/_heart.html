@@ -1,0 +1,29 @@
+{# A reusable ♥ button. A "macro" is like a Python function for templates.
+   Use it in a page with:
+       {% from "_heart.html" import heart with context %}
+       {{ heart("book", book.id, book.id in fav_ids) }}
+   "with context" lets the macro see current_user, request and csrf_token. #}
+
+{% macro heart(kind, item_id, is_favourite) %}
+    {# Where to come back to after clicking: this page, scrolled to the item
+       (the "#book-17" part jumps to the element with id="book-17"). #}
+    {% set come_back = request.full_path ~ "#" ~ kind ~ "-" ~ item_id %}
+
+    {% if current_user.is_authenticated %}
+        {# Saving a favourite changes data, so it's a POST form. #}
+        <form method="post" class="heart-form"
+              action="{{ url_for('toggle_book_favourite' if kind == 'book' else 'toggle_quote_favourite', item_id=item_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ come_back }}">
+            {% if is_favourite %}
+                <button type="submit" class="heart on" title="Remove from my favourites">♥</button>
+            {% else %}
+                <button type="submit" class="heart" title="Save to my favourites">♡</button>
+            {% endif %}
+        </form>
+    {% else %}
+        {# Not logged in: the heart is a link to the login page. #}
+        <a class="heart" href="{{ url_for('login', next=come_back) }}"
+           title="Log in to save favourites">♡</a>
+    {% endif %}
+{% endmacro %}

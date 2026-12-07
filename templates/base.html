@@ -3,11 +3,65 @@
 <head>
     <title>{% block title %}My Flask App{% endblock %}</title>
     <style>
-        .error { color: #b00020; font-weight: bold; }
-        .message { background: #fff3cd; padding: 6px 10px; }
-        /* Puts the log in / log out part on the right of the menu. */
-        nav { display: flex; justify-content: space-between; align-items: center; }
+        /* --- Background and layout (every page uses this file) --- */
+        body {
+            margin: 0;
+            min-height: 100vh;     /* at least the full window height */
+            /* A soft diagonal blend of colours. "fixed" keeps it still
+               while the page scrolls over it. */
+            background: linear-gradient(135deg, #e0f7fa 0%, #ede7f6 50%, #fce4ec 100%) fixed;
+            font-family: "Segoe UI", Arial, sans-serif;
+            color: #222;
+        }
+
+        /* The menu: a coloured bar across the top. */
+        nav {
+            display: flex;
+            justify-content: space-between;   /* log in/out on the right */
+            align-items: center;
+            padding: 12px 24px;
+            /* Deep turquoise, picked to match the water in the photo.
+               Kept dark enough for the white text to be easy to read. */
+            background: linear-gradient(90deg, #0b5560 0%, #0f7380 100%);
+            color: white;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+        }
+        nav a { color: white; font-weight: 600; text-decoration: none; }
+        nav a:hover { text-decoration: underline; }
         nav form { display: inline; }
+
+        /* Each page's content sits on a white card in the middle. */
+        .page {
+            max-width: 1100px;
+            margin: 24px auto;      /* "auto" centres it left-to-right */
+            padding: 8px 32px 32px;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            min-height: 70vh;       /* a taller card shows more of the photo */
+
+            /* The card's background photo. Several backgrounds can be
+               stacked, separated by commas; the first one is on top:
+                 1. a see-through white layer (55% white), so text stays readable
+                 2. the photo: url_for('static', ...) gives its address,
+                    /static/images/members.jpg. "center / cover" scales it to
+                    fill the window; "fixed" keeps it still while the page
+                    scrolls, so long pages don't stretch it.
+               Change 0.55 to make the photo fainter (higher) or stronger (lower). */
+            background:
+                linear-gradient(rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.55)),
+                url("{{ url_for('static', filename='images/members.jpg') }}") center / cover no-repeat fixed;
+        }
+
+        .error { color: #b00020; font-weight: bold; }
+        .message { background: #fff3cd; padding: 6px 10px; border-radius: 6px; }
+        /* The favourite heart buttons (templates/_heart.html). */
+        .heart-form { display: inline; margin: 0; }
+        .heart {
+            background: none; border: none; cursor: pointer;
+            font-size: 22px; line-height: 1; padding: 0 4px;
+            color: #c2185b; text-decoration: none;
+        }
+        .heart:hover { transform: scale(1.2); }
     </style>
 </head>
 <body>
@@ -21,6 +75,7 @@
             {# current_user comes from Flask-Login: the logged-in user,
                or an "anonymous" user if nobody is logged in. #}
             {% if current_user.is_authenticated %}
+                <a href="{{ url_for('favourites') }}">♥ My favourites</a> |
                 Logged in as {{ current_user.username }}
                 {# Logging out changes something, so it's a POST form.
                    csrf_token() is the hidden secret every form must send. #}
@@ -34,13 +89,15 @@
             {% endif %}
         </span>
     </nav>
-    <hr>
 
-    {# Short messages from the app, such as "Please log in to change members." #}
-    {% for message in get_flashed_messages() %}
-        <p class="message">{{ message }}</p>
-    {% endfor %}
+    {# The white card that holds each page's content. #}
+    <main class="page">
+        {# Short messages from the app, such as "Please log in to change members." #}
+        {% for message in get_flashed_messages() %}
+            <p class="message">{{ message }}</p>
+        {% endfor %}
 
-    {% block content %}{% endblock %}
+        {% block content %}{% endblock %}
+    </main>
 </body>
 </html>

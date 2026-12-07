@@ -4,6 +4,13 @@
 
 {% block content %}
     <style>
+        /* The card's background photo comes from base.html (every page).
+           The table is see-through, so the same photo shows behind it.
+           (The white veil on the card keeps the text readable.) */
+        .members-table td { background: transparent; }
+        /* The heading row keeps a light tint so it stands out a little. */
+        .members-table th { background: rgba(255, 255, 255, 0.4); }
+
         .members-table {
             border-collapse: collapse;   /* single lines between cells */
             margin-top: 10px;
@@ -14,7 +21,6 @@
             text-align: left;
             vertical-align: top;
         }
-        .members-table th { background: #f0f0f0; }
         /* Long bios wrap onto more lines instead of making the table huge. */
         .members-table .bio { max-width: 300px; }
         .empty { color: #888; }
