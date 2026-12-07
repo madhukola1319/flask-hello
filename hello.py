@@ -1,10 +1,13 @@
+import logging
 import os
 import re
+from datetime import datetime, timezone
+from functools import wraps
 
 import click
 from dotenv import load_dotenv
 from flask import (Flask, render_template, redirect, url_for, request,
-                   flash)
+                   flash, abort)
 from flask_login import (LoginManager, login_user, logout_user,
                          login_required, current_user)
 from flask_migrate import Migrate, upgrade
@@ -14,7 +17,9 @@ from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 
 from models import (db, Member, User, Category, Book, Author, Quote,
+                    CartItem, Order, OrderItem, ORDER_STATUSES,
                     add_starting_members)
+from emails import send_order_placed, send_status_changed
 from load_data import scrape_everything, save_everything
 
 # Read settings from the .env file (on your computer only) into os.environ.
@@ -22,6 +27,9 @@ from load_data import scrape_everything, save_everything
 load_dotenv()
 
 app = Flask(__name__)
+# Show app.logger.info(...) messages (such as the printed emails) in the
+# terminal and in Render's logs. Normally only warnings are shown.
+app.logger.setLevel(logging.INFO)
 
 
 def required_setting(name):
@@ -84,8 +92,15 @@ def prepare_database():
     """Bring the tables up to date (run any new migrations), then add the
     starting members if the table is empty.
 
-    Called when the server starts: by "python hello.py" (bottom of this file)
-    and by gunicorn on Render (gunicorn.conf.py).
+    Called by gunicorn when Render starts the app (gunicorn.conf.py), so
+    new migrations are applied at the moment the new code goes live.
+
+    NOT called by "python hello.py": your computer and Render share one
+    database, so a migration run from here would change the live database
+    before Render has the code that matches it (and the live site would
+    fail on its next restart). Locally, apply migrations deliberately with
+        python -m flask --app hello db upgrade
+    and upload the code straight afterwards.
     """
     with app.app_context():
         upgrade()               # same as: flask db upgrade
@@ -508,9 +523,222 @@ def favourites():
         quote_fav_ids={q.id for q in current_user.favourite_quotes})
 
 
+# --- Admins --------------------------------------------------------------------
+
+def admin_required(view):
+    """Like @login_required, but the user must also be an admin.
+
+    A "decorator" wraps a view function in extra checks. Anyone else
+    gets "403 Forbidden".
+    """
+    @wraps(view)            # keeps the view's name, which url_for needs
+    @login_required
+    def wrapped(*args, **kwargs):
+        if not current_user.is_admin:
+            abort(403)
+        return view(*args, **kwargs)
+    return wrapped
+
+
+# Run in the terminal:  python -m flask --app hello make-admin madhu.kola
+@app.cli.command("make-admin")
+@click.argument("username")
+def make_admin(username):
+    user = User.query.filter_by(username=username).first()
+    if user is None:
+        raise click.ClickException(f"There is no user called {username}.")
+    user.is_admin = True
+    db.session.commit()
+    click.echo(f"{username} is now an admin.")
+
+
+# --- Shop: the cart -------------------------------------------------------------------
+
+MAX_QUANTITY = 10   # the most copies of one book per order
+
+
+@app.context_processor
+def cart_count():
+    """Makes {{ cart_count }} available in every template, for the menu's
+    "Cart (3)". A context processor runs before each page is drawn."""
+    if not current_user.is_authenticated:
+        return {"cart_count": 0}
+    # SELECT SUM(quantity) FROM cart_items WHERE user_id = ...
+    count = (db.session.query(func.coalesce(func.sum(CartItem.quantity), 0))
+             .filter(CartItem.user_id == current_user.id).scalar())
+    return {"cart_count": count}
+
+
+def back_to(default):
+    """Where to go after a button press: the page it was pressed on (sent
+    as "next" in the form), if it's on this site."""
+    next_page = request.form.get("next", "")
+    return redirect(next_page if is_safe_next(next_page) else default)
+
+
+@app.route("/cart/add/<int:book_id>", methods=["POST"])
+@login_required
+def add_to_cart(book_id):
+    book = db.get_or_404(Book, book_id)
+    # Already in the cart? Then add one more copy instead of a new row.
+    item = db.session.get(CartItem, (current_user.id, book.id))
+    if item is None:
+        db.session.add(CartItem(user_id=current_user.id, book=book, quantity=1))
+        flash(f'Added "{book.title}" to your cart.')
+    elif item.quantity < MAX_QUANTITY:
+        item.quantity += 1
+        flash(f'You now have {item.quantity} copies of "{book.title}" in your cart.')
+    else:
+        flash(f"You can order at most {MAX_QUANTITY} copies of one book.")
+    db.session.commit()
+    return back_to(url_for("cart"))
+
+
+@app.route("/cart")
+@login_required
+def cart():
+    items = current_user.cart_items
+    total = sum((item.line_total for item in items), 0)
+    return render_template("cart.html", items=items, total=total,
+                           max_quantity=MAX_QUANTITY)
+
+
+@app.route("/cart/<int:book_id>/update", methods=["POST"])
+@login_required
+def update_cart(book_id):
+    item = db.get_or_404(CartItem, (current_user.id, book_id))
+    try:
+        quantity = int(request.form.get("quantity", ""))
+    except ValueError:
+        quantity = item.quantity        # not a number: leave it as it was
+    if quantity <= 0:
+        db.session.delete(item)         # 0 means "remove"
+    else:
+        item.quantity = min(quantity, MAX_QUANTITY)
+    db.session.commit()
+    return redirect(url_for("cart"))
+
+
+@app.route("/cart/<int:book_id>/remove", methods=["POST"])
+@login_required
+def remove_from_cart(book_id):
+    item = db.get_or_404(CartItem, (current_user.id, book_id))
+    db.session.delete(item)
+    db.session.commit()
+    return redirect(url_for("cart"))
+
+
+# --- Shop: checkout and orders ----------------------------------------------------
+
+def check_checkout(form):
+    """Return an error message, or None if the delivery details are fine."""
+    if not 1 <= len(form["ship_name"]) <= 100:
+        return "Please type a name (up to 100 characters)."
+    if not 5 <= len(form["ship_address"]) <= 300:
+        return "Please type an address (5 to 300 characters)."
+    if not 2 <= len(form["ship_postcode"]) <= 12:
+        return "Please type a postcode (2 to 12 characters)."
+    if len(form["email"]) > 120 or not EMAIL_PATTERN.match(form["email"]):
+        return "Please type an email address for the confirmation."
+    return None
+
+
+@app.route("/checkout", methods=["GET", "POST"])
+@login_required
+def checkout():
+    items = current_user.cart_items
+    if not items:
+        flash("Your cart is empty.")
+        return redirect(url_for("cart"))
+    total = sum((item.line_total for item in items), 0)
+
+    if request.method == "GET":
+        form = {"ship_name": "", "ship_address": "", "ship_postcode": "",
+                "email": current_user.email or ""}
+        return render_template("checkout.html", items=items, total=total,
+                               form=form)
+
+    form = {key: request.form.get(key, "").strip()
+            for key in ("ship_name", "ship_address", "ship_postcode", "email")}
+    error = check_checkout(form)
+    if error:
+        return render_template("checkout.html", items=items, total=total,
+                               form=form, error=error), 400
+
+    # Make the order. The total is worked out HERE, on the server, from
+    # the prices in our database: never trust prices sent by a browser.
+    order = Order(user_id=current_user.id, total=total, **form)
+    for item in items:
+        # Copy the title and price as they are right now.
+        order.items.append(OrderItem(book=item.book, title=item.book.title,
+                                     unit_price=item.book.price,
+                                     quantity=item.quantity))
+    db.session.add(order)
+    current_user.email = form["email"]   # remember it for next time
+    current_user.cart_items.clear()      # empty the cart
+
+    # ONE commit: the order, its lines and the emptied cart are saved
+    # together. If anything failed, none of it would be saved.
+    db.session.commit()
+
+    send_order_placed(order)
+    flash(f"Thank you! Your order #{order.id} has been placed. "
+          "A confirmation email is on its way.")
+    return redirect(url_for("order_detail", order_id=order.id))
+
+
+@app.route("/orders")
+@login_required
+def my_orders():
+    return render_template("orders.html", orders=current_user.orders)
+
+
+@app.route("/orders/<int:order_id>")
+@login_required
+def order_detail(order_id):
+    order = db.get_or_404(Order, order_id)
+    # People can only see their own orders (admins can see all).
+    # 404 rather than 403, so strangers can't even tell the order exists.
+    if order.user_id != current_user.id and not current_user.is_admin:
+        abort(404)
+    return render_template("order_detail.html", order=order,
+                           statuses=ORDER_STATUSES)
+
+
+# --- Shop: admin --------------------------------------------------------------------
+
+@app.route("/admin/orders")
+@admin_required
+def admin_orders():
+    # ?status=shipped shows only shipped orders; no status shows all.
+    status = request.args.get("status", "")
+    query = Order.query.order_by(Order.id.desc())
+    if status:
+        query = query.filter_by(status=status)
+    return render_template("admin_orders.html", orders=query.all(),
+                           statuses=ORDER_STATUSES, chosen=status)
+
+
+@app.route("/admin/orders/<int:order_id>/status", methods=["POST"])
+@admin_required
+def change_order_status(order_id):
+    order = db.get_or_404(Order, order_id)
+    new_status = request.form.get("status", "")
+    if new_status not in dict(ORDER_STATUSES):
+        abort(400)
+    if new_status != order.status:
+        order.status = new_status
+        order.status_changed_at = datetime.now(timezone.utc)
+        db.session.commit()
+        send_status_changed(order)      # an email on every change
+        flash(f"Order #{order.id} is now: {order.status_label}. "
+              "The customer has been emailed.")
+    return back_to(url_for("admin_orders"))
+
+
 # This runs only when you type "python hello.py" on your own computer.
 # Online, Render starts the app with gunicorn instead ("gunicorn hello:app"),
 # which skips this part, so debug mode is never switched on there.
 if __name__ == "__main__":
-    prepare_database()
+    # (No prepare_database() here: see its explanation above.)
     app.run(debug=True)    

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}My cart{% endblock %}
+
+{% block content %}
+    <h1>🛒 My cart</h1>
+    <p class="demo-note">Demo shop: no payment is taken and nothing is sent.</p>
+
+    {% if items %}
+        <table class="shop-table">
+            <tr><th></th><th>Book</th><th>Price</th><th>Quantity</th><th>Subtotal</th><th></th></tr>
+            {% for item in items %}
+                <tr>
+                    <td><img src="{{ item.book.image }}" alt="" class="thumb"></td>
+                    <td>{{ item.book.title }}</td>
+                    <td>£{{ item.book.price }}</td>
+                    <td>
+                        {# Change the number and press Update. 0 removes the book. #}
+                        <form method="post" action="{{ url_for('update_cart', book_id=item.book_id) }}" class="inline-form">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="number" name="quantity" value="{{ item.quantity }}"
+                                   min="0" max="{{ max_quantity }}" class="qty">
+                            <button type="submit">Update</button>
+                        </form>
+                    </td>
+                    <td>£{{ item.line_total }}</td>
+                    <td>
+                        <form method="post" action="{{ url_for('remove_from_cart', book_id=item.book_id) }}" class="inline-form">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit">Remove</button>
+                        </form>
+                    </td>
+                </tr>
+            {% endfor %}
+            <tr class="total-row"><td></td><td colspan="3">Total</td><td>£{{ total }}</td><td></td></tr>
+        </table>
+
+        {# Going to the checkout only opens a page, so it's a GET form. #}
+        <form method="get" action="{{ url_for('checkout') }}">
+            <button type="submit" class="primary-button">Go to checkout</button>
+        </form>
+    {% else %}
+        <p>Your cart is empty. Find something on the <a href="{{ url_for('books') }}">Books</a> page.</p>
+    {% endif %}
+{% endblock %}

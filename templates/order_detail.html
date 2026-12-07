@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_cart_button.html" import status_badge %}
+
+{% block title %}Order #{{ order.id }}{% endblock %}
+
+{% block content %}
+    <style>
+        /* The four steps, with the ones reached so far highlighted. */
+        .steps { display: flex; gap: 8px; margin: 16px 0; padding: 0; list-style: none; }
+        .steps li { padding: 6px 12px; border-radius: 16px; background: rgba(0,0,0,0.06); color: #777; }
+        .steps li.done { background: #0f7380; color: white; }
+    </style>
+
+    <h1>Order #{{ order.id }}</h1>
+    <p>Placed {{ order.placed_at.strftime("%d %b %Y, %H:%M") }} · {{ status_badge(order) }}</p>
+
+    {# Highlight every step up to and including the current status.
+       "reached" starts true and turns false just after the current step.
+       (A namespace lets a value changed inside the loop be kept.) #}
+    {% set ns = namespace(reached=true) %}
+    <ol class="steps">
+        {% for key, label in statuses %}
+            <li class="{{ 'done' if ns.reached }}">{{ label }}</li>
+            {% if key == order.status %}{% set ns.reached = false %}{% endif %}
+        {% endfor %}
+    </ol>
+
+    <table class="shop-table">
+        <tr><th>Book</th><th>Price</th><th>Quantity</th><th>Subtotal</th></tr>
+        {% for item in order.items %}
+            <tr><td>{{ item.title }}</td><td>£{{ item.unit_price }}</td>
+                <td>{{ item.quantity }}</td><td>£{{ item.line_total }}</td></tr>
+        {% endfor %}
+        <tr class="total-row"><td colspan="3">Total</td><td>£{{ order.total }}</td></tr>
+    </table>
+
+    <h2>Delivery</h2>
+    <p>{{ order.ship_name }}<br>{{ order.ship_address }}<br>{{ order.ship_postcode }}</p>
+    <p>Emails go to {{ order.email }}</p>
+
+    <p><a href="{{ url_for('my_orders') }}">Back to my orders</a>
+       {% if current_user.is_admin %} | <a href="{{ url_for('admin_orders') }}">All orders (admin)</a>{% endif %}</p>
+{% endblock %}

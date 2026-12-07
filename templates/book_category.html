@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_cart_button.html" import add_to_cart with context %}
 {% from "_heart.html" import heart with context %}
 
 {% block title %}{{ category.name }} books{% endblock %}
@@ -29,6 +30,7 @@
             <p>{{ book.title }}</p>
             <p><strong>£{{ book.price }}</strong>
                {{ heart("book", book.id, book.id in fav_ids) }}</p>
+            <p>{{ add_to_cart(book.id) }}</p>
         </div>
     {% endfor %}
     </div>

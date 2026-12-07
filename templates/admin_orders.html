@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "_cart_button.html" import status_badge %}
+
+{% block title %}All orders (admin){% endblock %}
+
+{% block content %}
+    <h1>All orders (admin)</h1>
+
+    {# Show only one status: a GET form, so the choice is in the address. #}
+    <form method="get" class="inline-form">
+        <label for="status">Show:</label>
+        <select id="status" name="status" onchange="this.form.submit()">
+            <option value="">All orders</option>
+            {% for key, label in statuses %}
+                <option value="{{ key }}" {{ "selected" if key == chosen }}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <noscript><button type="submit">Show</button></noscript>
+    </form>
+
+    {% if orders %}
+        <table class="shop-table">
+            <tr><th>Order</th><th>Customer</th><th>Placed</th><th>Total</th><th>Status</th><th>Change status</th></tr>
+            {% for order in orders %}
+                <tr>
+                    <td><a href="{{ url_for('order_detail', order_id=order.id) }}">#{{ order.id }}</a></td>
+                    <td>{{ order.user.username }}</td>
+                    <td>{{ order.placed_at.strftime("%d %b %Y, %H:%M") }}</td>
+                    <td>£{{ order.total }}</td>
+                    <td>{{ status_badge(order) }}</td>
+                    <td>
+                        {# Changing the status emails the customer. #}
+                        <form method="post" action="{{ url_for('change_order_status', order_id=order.id) }}" class="inline-form">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="next" value="{{ request.full_path }}">
+                            <select name="status">
+                                {% for key, label in statuses %}
+                                    <option value="{{ key }}" {{ "selected" if key == order.status }}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                            <button type="submit">Update</button>
+                        </form>
+                    </td>
+                </tr>
+            {% endfor %}
+        </table>
+    {% else %}
+        <p>No orders{{ " with this status" if chosen }} yet.</p>
+    {% endif %}
+{% endblock %}

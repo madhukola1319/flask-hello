@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}Checkout{% endblock %}
+
+{% block content %}
+    <style>
+        .checkout { display: flex; gap: 40px; flex-wrap: wrap; }
+        .checkout-form label { display: block; margin-top: 10px; font-weight: 600; }
+        .checkout-form input, .checkout-form textarea { width: 320px; }
+    </style>
+
+    <h1>Checkout</h1>
+    <p class="demo-note">Demo shop: no payment is taken and nothing is sent.
+       Please don't enter your real address.</p>
+
+    {% if error %}
+        <p class="error">{{ error }}</p>
+    {% endif %}
+
+    <div class="checkout">
+        <form method="post" class="checkout-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <label for="ship_name">Name</label>
+            <input id="ship_name" name="ship_name" value="{{ form.ship_name }}" maxlength="100" required autofocus>
+
+            <label for="ship_address">Address</label>
+            <textarea id="ship_address" name="ship_address" rows="3" maxlength="300" required>{{ form.ship_address }}</textarea>
+
+            <label for="ship_postcode">Postcode</label>
+            <input id="ship_postcode" name="ship_postcode" value="{{ form.ship_postcode }}" maxlength="12" required>
+
+            <label for="email">Email (for the confirmation)</label>
+            <input id="email" name="email" type="email" value="{{ form.email }}" maxlength="120" required>
+
+            <p><button type="submit" class="primary-button">Place order (£{{ total }})</button>
+               <a href="{{ url_for('cart') }}">Back to cart</a></p>
+        </form>
+
+        <div>
+            <h2>Your order</h2>
+            <table class="shop-table">
+                {% for item in items %}
+                    <tr><td>{{ item.quantity }} ×</td><td>{{ item.book.title }}</td><td>£{{ item.line_total }}</td></tr>
+                {% endfor %}
+                <tr class="total-row"><td></td><td>Total</td><td>£{{ total }}</td></tr>
+            </table>
+        </div>
+    </div>
+{% endblock %}

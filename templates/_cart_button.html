@@ -1,0 +1,22 @@
+{# A reusable "Add to cart" button. Use it in a page with:
+       {% from "_cart_button.html" import add_to_cart with context %}
+       {{ add_to_cart(book.id) }} #}
+
+{% macro add_to_cart(book_id) %}
+    {# Come back to this page, at this book, after adding. #}
+    {% set come_back = request.full_path ~ "#book-" ~ book_id %}
+    {% if current_user.is_authenticated %}
+        <form method="post" class="cart-form" action="{{ url_for('add_to_cart', book_id=book_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ come_back }}">
+            <button type="submit" class="cart-button">🛒 Add to cart</button>
+        </form>
+    {% else %}
+        <a class="cart-button" href="{{ url_for('login', next=come_back) }}">🛒 Add to cart</a>
+    {% endif %}
+{% endmacro %}
+
+{# The coloured label for an order's status, e.g. "Shipped". #}
+{% macro status_badge(order) %}
+    <span class="status status-{{ order.status }}">{{ order.status_label }}</span>
+{% endmacro %}

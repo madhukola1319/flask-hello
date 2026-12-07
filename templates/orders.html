@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_cart_button.html" import status_badge %}
+
+{% block title %}My orders{% endblock %}
+
+{% block content %}
+    <h1>My orders</h1>
+
+    {% if orders %}
+        <table class="shop-table">
+            <tr><th>Order</th><th>Placed</th><th>Books</th><th>Total</th><th>Status</th></tr>
+            {% for order in orders %}
+                <tr>
+                    <td><a href="{{ url_for('order_detail', order_id=order.id) }}">#{{ order.id }}</a></td>
+                    <td>{{ order.placed_at.strftime("%d %b %Y, %H:%M") }}</td>
+                    <td>{{ order.item_count }}</td>
+                    <td>£{{ order.total }}</td>
+                    <td>{{ status_badge(order) }}</td>
+                </tr>
+            {% endfor %}
+        </table>
+    {% else %}
+        <p>You haven't placed any orders yet. Find something on the
+           <a href="{{ url_for('books') }}">Books</a> page.</p>
+    {% endif %}
+{% endblock %}

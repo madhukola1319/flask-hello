@@ -65,6 +65,19 @@ class User(UserMixin, db.Model):
     username = db.Column(db.String(50), nullable=False, unique=True)
     password_hash = db.Column(db.String(255), nullable=False)
 
+    # Where order emails go. Optional, because older accounts don't have one.
+    email = db.Column(db.String(120), nullable=True)
+    # Admins can change order statuses. server_default: new users are not.
+    is_admin = db.Column(db.Boolean, nullable=False,
+                         server_default=db.false())
+
+    # The books in this user's cart, and the orders they have placed.
+    cart_items = db.relationship("CartItem", back_populates="user",
+                                 cascade="all, delete-orphan",
+                                 order_by="CartItem.added_at")
+    orders = db.relationship("Order", back_populates="user",
+                             order_by="Order.id.desc()")
+
     # The user's favourites, through the link tables below ("secondary").
     # user.favourite_books is a list: append() saves a favourite,
     # remove() un-saves it.
@@ -205,6 +218,111 @@ favourite_quotes = db.Table(
     db.Column("quote_id", db.Integer,
               db.ForeignKey("quotes.id", ondelete="CASCADE"), primary_key=True),
 )
+
+
+# --- The shop: carts and orders ------------------------------------------------
+#
+#   users 1 ---< cart_items >--- 1 books     (what's in each cart)
+#   users 1 ---< orders 1 ---< order_items   (what each order contained)
+
+class CartItem(db.Model):
+    """One book in one user's cart, with how many copies."""
+
+    __tablename__ = "cart_items"
+
+    # Both together are the primary key: a book appears once per cart
+    # (adding it again just raises the quantity).
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"),
+                        primary_key=True)
+    book_id = db.Column(db.Integer, db.ForeignKey("books.id", ondelete="CASCADE"),
+                        primary_key=True)
+    quantity = db.Column(db.Integer, nullable=False)
+    added_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                         server_default=func.now())
+
+    user = db.relationship("User", back_populates="cart_items")
+    book = db.relationship("Book")
+
+    @property
+    def line_total(self):
+        # A @property is used like a column: item.line_total
+        return self.book.price * self.quantity
+
+
+# The order statuses, in order. The first item is what the database
+# stores; the second is what people see.
+ORDER_STATUSES = [
+    ("placed", "Order placed"),
+    ("processing", "In processing"),
+    ("shipped", "Shipped"),
+    ("delivered", "Delivery complete"),
+]
+STATUS_LABELS = dict(ORDER_STATUSES)   # {"placed": "Order placed", ...}
+
+
+class Order(db.Model):
+    __tablename__ = "orders"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False,
+                        index=True)
+    status = db.Column(db.String(20), nullable=False, server_default="placed")
+    placed_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                          server_default=func.now())
+    status_changed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    # Delivery details and where to send emails, as typed at checkout.
+    ship_name = db.Column(db.String(100), nullable=False)
+    ship_address = db.Column(db.String(300), nullable=False)
+    ship_postcode = db.Column(db.String(12), nullable=False)
+    email = db.Column(db.String(120), nullable=False)
+
+    # Worked out on the server when the order is placed, then never changed.
+    total = db.Column(db.Numeric(10, 2), nullable=False)
+
+    user = db.relationship("User", back_populates="orders")
+    items = db.relationship("OrderItem", back_populates="order",
+                            cascade="all, delete-orphan",
+                            order_by="OrderItem.id")
+
+    @property
+    def status_label(self):
+        return STATUS_LABELS.get(self.status, self.status)
+
+    @property
+    def item_count(self):
+        return sum(item.quantity for item in self.items)
+
+
+class OrderItem(db.Model):
+    """One line of an order.
+
+    The title and price are COPIED from the book when the order is placed.
+    So if a price changes later, or "load-data" removes the book, the order
+    still shows what was actually bought and paid.
+    """
+
+    __tablename__ = "order_items"
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer,
+                         db.ForeignKey("orders.id", ondelete="CASCADE"),
+                         nullable=False, index=True)
+    # ondelete="SET NULL": if the book is deleted, keep this line but
+    # forget the link (book_id becomes empty).
+    book_id = db.Column(db.Integer,
+                        db.ForeignKey("books.id", ondelete="SET NULL"),
+                        nullable=True)
+    title = db.Column(db.String(300), nullable=False)
+    unit_price = db.Column(db.Numeric(8, 2), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+
+    order = db.relationship("Order", back_populates="items")
+    book = db.relationship("Book")
+
+    @property
+    def line_total(self):
+        return self.unit_price * self.quantity
 
 
 # The members the table starts with, the first time the app runs.
