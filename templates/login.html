@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Log in{% endblock %}
+
+{% block content %}
+    <style>
+        .login-form label { display: block; margin-top: 10px; font-weight: bold; }
+        .login-form button { margin-top: 12px; }
+    </style>
+
+    <h1>Log in</h1>
+
+    {% if error %}
+        <p class="error">{{ error }}</p>
+    {% endif %}
+
+    {# No action="...": the form is sent back to this same address,
+       keeping any ?next=... part so you return where you were. #}
+    <form method="post" class="login-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <label for="username">User name</label>
+        <input id="username" name="username" value="{{ username }}"
+               autocomplete="username" required autofocus>
+
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password"
+               autocomplete="current-password" required>
+
+        <div><button type="submit">Log in</button></div>
+    </form>
+
+    <p>No account yet? <a href="{{ url_for('register') }}">Register</a></p>
+{% endblock %}

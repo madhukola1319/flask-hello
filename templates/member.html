@@ -1,9 +1,22 @@
 {% extends "base.html" %}
 
-{% block title %}{{ name }}{% endblock %}
+{% block title %}{{ member.name }}{% endblock %}
 
 {% block content %}
-    <h1>Hello, {{ name }}!</h1>
-    <p>Welcome to the members page.</p>
-    <p><a href="{{ url_for('members') }}">Back to all members</a></p>
+    <h1>Hello, {{ member.name }}!</h1>
+
+    {# "or" shows the text on the right when the value is empty (None). #}
+    <p><b>Email:</b> {{ member.email or "not given" }}</p>
+
+    {# strftime formats a date: %d = day, %B = month name, %Y = year. #}
+    <p><b>Joined:</b> {{ member.joined_on.strftime("%d %B %Y") }}</p>
+
+    <p><b>Bio:</b> {{ member.bio or "No bio yet." }}</p>
+
+    <p>
+        {% if current_user.is_authenticated %}
+            <a href="{{ url_for('edit_member', member_id=member.id) }}">Edit</a> |
+        {% endif %}
+        <a href="{{ url_for('members') }}">Back to all members</a>
+    </p>
 {% endblock %}

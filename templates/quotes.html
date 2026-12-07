@@ -38,25 +38,55 @@
             font-weight: bold;
             color: #1a0dab;
         }
+        blockquote {
+            border-left: 4px solid #ccc;
+            margin: 20px 0;
+            padding-left: 16px;
+            font-size: 18px;
+        }
     </style>
 
     <h1>Quotes</h1>
-    <p>Choose an author to see their quotes (from quotes.toscrape.com,
-       with author photos from Wikipedia).</p>
 
-    <div class="author-grid">
-    {% for author in authors %}
-        {# The whole card is one link, so clicking the photo works too. #}
-        <a class="author" href="{{ url_for('author_quotes', author_slug=author.slug) }}">
-            {% if author.image %}
-                <img class="author-photo" src="{{ author.image }}" alt="">
-            {% else %}
-                {# No photo on Wikipedia: show the author's first letter instead. #}
-                <span class="author-photo no-photo">{{ author.name[0] }}</span>
-            {% endif %}
-            <p class="author-name">{{ author.name }}</p>
-            <p>{{ author.count }} {{ "quote" if author.count == 1 else "quotes" }}</p>
-        </a>
-    {% endfor %}
-    </div>
+    {# A search box: /quotes?q=love finds quotes containing "love". #}
+    <form method="get" action="{{ url_for('quotes') }}">
+        <input name="q" value="{{ q }}" placeholder="Search quotes or authors" maxlength="100">
+        <button type="submit">Search</button>
+        {% if q %}<a href="{{ url_for('quotes') }}">Show all authors</a>{% endif %}
+    </form>
+
+    {% if q %}
+        <p>{{ found | length }} {{ "quote" if found | length == 1 else "quotes" }}
+           containing "{{ q }}"</p>
+
+        {% for quote in found %}
+            {# highlight (a filter in hello.py) marks the matching words. #}
+            <blockquote>
+                {{ quote.text | highlight(q) }}<br>
+                <small>– <a href="{{ url_for('author_quotes', author_slug=quote.author.slug) }}">{{ quote.author.name | highlight(q) }}</a></small>
+            </blockquote>
+        {% endfor %}
+    {% else %}
+        <p>Choose an author to see their quotes (from quotes.toscrape.com,
+           with author photos from Wikipedia, saved in our database).</p>
+
+        <div class="author-grid">
+        {# Each item is a pair: (author, their number of quotes). #}
+        {% for author, quote_count in authors %}
+            {# The whole card is one link, so clicking the photo works too. #}
+            <a class="author" href="{{ url_for('author_quotes', author_slug=author.slug) }}">
+                {% if author.image %}
+                    <img class="author-photo" src="{{ author.image }}" alt="">
+                {% else %}
+                    {# No photo on Wikipedia: show the author's first letter instead. #}
+                    <span class="author-photo no-photo">{{ author.name[0] }}</span>
+                {% endif %}
+                <p class="author-name">{{ author.name }}</p>
+                <p>{{ quote_count }} {{ "quote" if quote_count == 1 else "quotes" }}</p>
+            </a>
+        {% else %}
+            <p>No quotes saved yet. Run: <code>python -m flask --app hello load-data</code></p>
+        {% endfor %}
+        </div>
+    {% endif %}
 {% endblock %}

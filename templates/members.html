@@ -4,52 +4,85 @@
 
 {% block content %}
     <style>
-        .error {
-            color: #b00020;
-            font-weight: bold;
+        .members-table {
+            border-collapse: collapse;   /* single lines between cells */
+            margin-top: 10px;
         }
-        .member-row {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            margin: 6px 0;
+        .members-table th, .members-table td {
+            border: 1px solid #ccc;
+            padding: 6px 10px;
+            text-align: left;
+            vertical-align: top;
         }
-        /* Make the Delete button look like a small grey link-style button. */
-        .delete-button {
-            font-size: 12px;
-            cursor: pointer;
-        }
+        .members-table th { background: #f0f0f0; }
+        /* Long bios wrap onto more lines instead of making the table huge. */
+        .members-table .bio { max-width: 300px; }
+        .empty { color: #888; }
+        /* The two buttons sit side by side. */
+        .actions { display: flex; gap: 6px; }
+        .actions form { margin: 0; }
     </style>
 
     <h1>Members</h1>
 
-    {# The add form. method="post" sends the typed name to /members/add. #}
-    <form method="post" action="{{ url_for('add_member') }}">
-        <label for="name">New member:</label>
-        <input id="name" name="name" value="{{ typed_name }}" maxlength="50" required>
-        <button type="submit">Add</button>
-    </form>
-
-    {% if error %}
-        <p class="error">{{ error }}</p>
+    {# Only logged-in users see the Add button. (The server checks too:
+       hiding a button is not enough on its own.) Like Edit, it just
+       opens a page, so it's a GET form. #}
+    {% if current_user.is_authenticated %}
+        <form method="get" action="{{ url_for('add_member') }}">
+            <button type="submit">+ Add member</button>
+        </form>
     {% endif %}
 
     <p>{{ members | length }} {{ "member" if members | length == 1 else "members" }}</p>
 
-    {% for m in members %}
-        <div class="member-row">
-            <a href="{{ url_for('getMember', name=m.name) }}">{{ m.name }}</a>
+    {% if members %}
+        {# A table: one row per member, one column per database column. #}
+        <table class="members-table">
+            <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Joined</th>
+                <th>Bio</th>
+                {% if current_user.is_authenticated %}<th></th>{% endif %}
+            </tr>
+            {% for m in members %}
+                <tr>
+                    <td>{{ m.id }}</td>
+                    <td><a href="{{ url_for('getMember', name=m.name) }}">{{ m.name }}</a></td>
+                    <td>{{ m.email or "" }}{% if not m.email %}<span class="empty">–</span>{% endif %}</td>
+                    <td>{{ m.joined_on.strftime("%d %b %Y") }}</td>
+                    <td class="bio">{{ m.bio or "" }}{% if not m.bio %}<span class="empty">–</span>{% endif %}</td>
 
-            {# Deleting changes data, so it's a POST form with one button,
-               not a plain link. onsubmit asks "are you sure?" first.
-               tojson turns the text into a safe JavaScript string, so a
-               name like O'Brien can't break the code. #}
-            <form method="post" action="{{ url_for('delete_member', member_id=m.id) }}"
-                  onsubmit='return confirm({{ ("Delete " ~ m.name ~ "?") | tojson }});'>
-                <button type="submit" class="delete-button">Delete</button>
-            </form>
-        </div>
+                    {% if current_user.is_authenticated %}
+                        <td class="actions">
+                            {# Edit only opens a page, so it's a GET form:
+                               the button just goes to the edit address. #}
+                            <form method="get" action="{{ url_for('edit_member', member_id=m.id) }}">
+                                <button type="submit">Edit</button>
+                            </form>
+
+                            {# Deleting changes data, so it's a POST form.
+                               onsubmit asks "are you sure?" first. tojson turns
+                               the text into a safe JavaScript string, so a name
+                               like O'Brien can't break the code. #}
+                            <form method="post" action="{{ url_for('delete_member', member_id=m.id) }}"
+                                  onsubmit='return confirm({{ ("Delete " ~ m.name ~ "?") | tojson }});'>
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit">Delete</button>
+                            </form>
+                        </td>
+                    {% endif %}
+                </tr>
+            {% endfor %}
+        </table>
     {% else %}
-        <p>No members yet. Add one above.</p>
-    {% endfor %}
+        <p>No members yet.</p>
+    {% endif %}
+
+    {% if not current_user.is_authenticated %}
+        <p><a href="{{ url_for('register') }}">Register</a> or
+           <a href="{{ url_for('login') }}">log in</a> to add, edit or delete members.</p>
+    {% endif %}
 {% endblock %}

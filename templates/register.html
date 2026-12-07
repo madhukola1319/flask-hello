@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}Register{% endblock %}
+
+{% block content %}
+    <style>
+        .register-form label { display: block; margin-top: 10px; font-weight: bold; }
+        .register-form button { margin-top: 12px; }
+        .hint { color: #666; font-size: 13px; margin: 2px 0; }
+    </style>
+
+    <h1>Register</h1>
+    <p>Create an account to add, edit and delete members.</p>
+
+    {% if error %}
+        <p class="error">{{ error }}</p>
+    {% endif %}
+
+    <form method="post" class="register-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <label for="username">User name</label>
+        {# pattern makes the browser check the user name before sending.
+           The server checks again, because browsers can be bypassed. #}
+        <input id="username" name="username" value="{{ username }}"
+               pattern="[A-Za-z0-9._\-]{3,50}" maxlength="50"
+               autocomplete="username" required autofocus>
+        <p class="hint">3–50 letters, numbers, dots, dashes or underscores</p>
+
+        <label for="password">Password</label>
+        {# autocomplete="new-password" lets the browser suggest a strong one. #}
+        <input id="password" name="password" type="password" minlength="8"
+               autocomplete="new-password" required>
+        <p class="hint">At least 8 characters</p>
+
+        <label for="confirm">Type the password again</label>
+        <input id="confirm" name="confirm" type="password" minlength="8"
+               autocomplete="new-password" required>
+
+        <div><button type="submit">Register</button></div>
+    </form>
+
+    <p>Already registered? <a href="{{ url_for('login') }}">Log in</a></p>
+{% endblock %}

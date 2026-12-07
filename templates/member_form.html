@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{# One form for both adding and editing. member is None when adding. #}
+{% set heading = "Edit " ~ member.name if member else "Add a member" %}
+
+{% block title %}{{ heading }}{% endblock %}
+
+{% block content %}
+    <style>
+        .member-form label { display: block; margin-top: 10px; font-weight: bold; }
+        .member-form input, .member-form textarea { width: 320px; }
+        .member-form button { margin-top: 12px; }
+    </style>
+
+    <h1>{{ heading }}</h1>
+
+    {% if error %}
+        <p class="error">{{ error }}</p>
+    {% endif %}
+
+    {# "form" holds what's in the boxes: the saved details at first, or
+       what was typed if there was a problem, so nothing typed is lost.
+       No action="...": the form is sent back to this same address. #}
+    <form method="post" class="member-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <label for="name">Name</label>
+        <input id="name" name="name" value="{{ form.name }}" maxlength="50" required autofocus>
+
+        <label for="email">Email (optional)</label>
+        <input id="email" name="email" type="email" value="{{ form.email }}" maxlength="120">
+
+        <label for="bio">Bio (optional, up to 500 characters)</label>
+        <textarea id="bio" name="bio" rows="4" maxlength="500">{{ form.bio }}</textarea>
+
+        <div>
+            <button type="submit">{{ "Save" if member else "Add member" }}</button>
+            {% if member %}
+                <a href="{{ url_for('getMember', name=member.name) }}">Cancel</a>
+            {% else %}
+                <a href="{{ url_for('members') }}">Cancel</a>
+            {% endif %}
+        </div>
+    </form>
+{% endblock %}

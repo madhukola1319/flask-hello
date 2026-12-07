@@ -19,14 +19,14 @@
     </style>
 
     <h1>{{ category.name }}</h1>
-    <p>{{ books | length }} books scraped just now from books.toscrape.com</p>
+    <p>{{ books | length }} {{ "book" if books | length == 1 else "books" }} (from books.toscrape.com, saved in our database)</p>
 
     <div class="book-grid">
     {% for book in books %}
         <div class="book">
             <img src="{{ book.image }}" alt="Cover of {{ book.title }}">
             <p>{{ book.title }}</p>
-            <p><strong>{{ book.price }}</strong></p>
+            <p><strong>£{{ book.price }}</strong></p>
         </div>
     {% endfor %}
     </div>

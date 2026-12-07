@@ -2,14 +2,44 @@
 <html>
 <head>
     <title>{% block title %}My Flask App{% endblock %}</title>
+    <style>
+        .error { color: #b00020; font-weight: bold; }
+        .message { background: #fff3cd; padding: 6px 10px; }
+        /* Puts the log in / log out part on the right of the menu. */
+        nav { display: flex; justify-content: space-between; align-items: center; }
+        nav form { display: inline; }
+    </style>
 </head>
 <body>
     <nav>
-        <a href="{{ url_for('members') }}">Members</a> |
-        <a href="{{ url_for('books') }}">Books</a> |
-        <a href="{{ url_for('quotes') }}">Quotes</a>
+        <span>
+            <a href="{{ url_for('members') }}">Members</a> |
+            <a href="{{ url_for('books') }}">Books</a> |
+            <a href="{{ url_for('quotes') }}">Quotes</a>
+        </span>
+        <span>
+            {# current_user comes from Flask-Login: the logged-in user,
+               or an "anonymous" user if nobody is logged in. #}
+            {% if current_user.is_authenticated %}
+                Logged in as {{ current_user.username }}
+                {# Logging out changes something, so it's a POST form.
+                   csrf_token() is the hidden secret every form must send. #}
+                <form method="post" action="{{ url_for('logout') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit">Log out</button>
+                </form>
+            {% else %}
+                <a href="{{ url_for('register') }}">Register</a> |
+                <a href="{{ url_for('login') }}">Log in</a>
+            {% endif %}
+        </span>
     </nav>
     <hr>
+
+    {# Short messages from the app, such as "Please log in to change members." #}
+    {% for message in get_flashed_messages() %}
+        <p class="message">{{ message }}</p>
+    {% endfor %}
 
     {% block content %}{% endblock %}
 </body>

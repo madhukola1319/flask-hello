@@ -30,17 +30,47 @@
     </style>
 
     <h1>Books</h1>
-    <p>Choose a topic to see its books (from books.toscrape.com).
-       Each picture is the cover of the topic's first book.</p>
 
-    <div class="topic-grid">
-    {% for category in categories %}
-        {# The whole card is one link, so clicking the picture works too. #}
-        <a class="topic" href="{{ url_for('book_category', slug=category.slug) }}">
-            <img src="{{ category.cover }}" alt="">
-            <p class="topic-name">{{ category.name }}</p>
-            <p>{{ category.count }} {{ "book" if category.count == 1 else "books" }}</p>
-        </a>
-    {% endfor %}
-    </div>
+    {# A search box. method="get" puts the words in the address:
+       /books?q=love, so a search can be bookmarked or shared. #}
+    <form method="get" action="{{ url_for('books') }}">
+        <input name="q" value="{{ q }}" placeholder="Search book titles" maxlength="100">
+        <button type="submit">Search</button>
+        {% if q %}<a href="{{ url_for('books') }}">Show all topics</a>{% endif %}
+    </form>
+
+    {% if q %}
+        {# Search results: matching books from every topic. #}
+        <p>{{ found | length }} {{ "book" if found | length == 1 else "books" }}
+           with "{{ q }}" in the title</p>
+
+        <div class="topic-grid">
+        {% for book in found %}
+            <div class="topic">
+                <img src="{{ book.image }}" alt="Cover of {{ book.title }}">
+                <p>{{ book.title | highlight(q) }}</p>
+                <p><strong>£{{ book.price }}</strong></p>
+                {# book.category follows the link to the book's topic. #}
+                <p><a href="{{ url_for('book_category', slug=book.category.slug) }}">{{ book.category.name }}</a></p>
+            </div>
+        {% endfor %}
+        </div>
+    {% else %}
+        <p>Choose a topic to see its books (from books.toscrape.com, saved
+           in our database). Each picture is the cover of the topic's first book.</p>
+
+        <div class="topic-grid">
+        {# Each item is a pair: (category, its number of books). #}
+        {% for category, book_count in topics %}
+            {# The whole card is one link, so clicking the picture works too. #}
+            <a class="topic" href="{{ url_for('book_category', slug=category.slug) }}">
+                <img src="{{ category.cover }}" alt="">
+                <p class="topic-name">{{ category.name }}</p>
+                <p>{{ book_count }} {{ "book" if book_count == 1 else "books" }}</p>
+            </a>
+        {% else %}
+            <p>No books saved yet. Run: <code>python -m flask --app hello load-data</code></p>
+        {% endfor %}
+        </div>
+    {% endif %}
 {% endblock %}
