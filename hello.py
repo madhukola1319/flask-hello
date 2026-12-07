@@ -129,7 +129,8 @@ def load_data_command():
 
 @app.route("/")
 def index():
-    return redirect(url_for("members"))
+    # The landing page: visiting the site's plain address opens Books.
+    return redirect(url_for("books"))
 
 @app.route("/hello")
 def hello():

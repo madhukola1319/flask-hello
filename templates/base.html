@@ -2,6 +2,12 @@
 <html>
 <head>
     <title>{% block title %}My Flask App{% endblock %}</title>
+    {# Loads the free "Inter" font from Google Fonts (weights 400 to 700).
+       display=swap shows text straight away in a backup font, then
+       switches to Inter once it has downloaded. #}
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
     <style>
         /* --- Background and layout (every page uses this file) --- */
         body {
@@ -10,9 +16,34 @@
             /* A soft diagonal blend of colours. "fixed" keeps it still
                while the page scrolls over it. */
             background: linear-gradient(135deg, #e0f7fa 0%, #ede7f6 50%, #fce4ec 100%) fixed;
-            font-family: "Segoe UI", Arial, sans-serif;
-            color: #222;
+            /* The browser uses the FIRST font in this list that it has:
+                 -apple-system, BlinkMacSystemFont: Apple's own SF Pro,
+                   on Macs, iPhones and iPads (built in, nothing to download)
+                 Inter: a free look-alike from Google Fonts, for everyone else
+                 Segoe UI, Arial, sans-serif: backups if Inter can't load */
+            font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Arial, sans-serif;
+            color: #1d1d1f;          /* Apple-style near-black text */
+            -webkit-font-smoothing: antialiased;   /* smoother text on Macs */
         }
+
+        /* Text size for the whole app. Browsers start at 16px; 14px is
+           closer to Apple's compact style. Change this one number to make
+           ALL text bigger or smaller. */
+        body { font-size: 14px; }
+
+        /* Headings: semi-bold and slightly tighter letters, like the
+           large "iPhone" heading in the screenshot. */
+        h1, h2 { font-weight: 600; letter-spacing: -0.02em; }
+        h1 { font-size: 28px; }
+        h2 { font-size: 20px; }
+        nav { font-size: 14px; }
+
+        /* Book covers never get wider than their card, and keep their
+           shape (contain) instead of spilling into the next cover. */
+        .topic img, .book img { max-width: 100%; object-fit: contain; }
+
+        /* Buttons and form boxes don't follow the page font by default. */
+        button, input, textarea { font-family: inherit; }
 
         /* The menu: a coloured bar across the top. */
         nav {
@@ -67,9 +98,9 @@
 <body>
     <nav>
         <span>
-            <a href="{{ url_for('members') }}">Members</a> |
             <a href="{{ url_for('books') }}">Books</a> |
-            <a href="{{ url_for('quotes') }}">Quotes</a>
+            <a href="{{ url_for('quotes') }}">Quotes</a> |
+            <a href="{{ url_for('members') }}">Members</a>
         </span>
         <span>
             {# current_user comes from Flask-Login: the logged-in user,
