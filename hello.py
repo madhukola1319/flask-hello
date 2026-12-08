@@ -11,7 +11,7 @@ from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 from dotenv import load_dotenv
 from flask import (Flask, render_template, redirect, url_for, request,
-                   flash, abort)
+                   flash, abort, send_from_directory)
 from flask_login import (LoginManager, login_user, logout_user,
                          login_required, current_user)
 from flask_migrate import Migrate, upgrade
@@ -202,6 +202,34 @@ def index():
 @app.route("/hello")
 def hello():
     return "Hello World!"
+
+
+# --- Installable app (PWA) ------------------------------------------------------
+# Three files make the site installable on a phone's home screen:
+#   /manifest.webmanifest  the app's name, icon and colours
+#   /sw.js                 the service worker (see static/sw.js)
+#   /offline               the page shown when there's no internet
+# base.html links to the manifest and starts the service worker.
+
+@app.route("/manifest.webmanifest")
+def web_manifest():
+    return send_from_directory(app.static_folder, "manifest.webmanifest",
+                               mimetype="application/manifest+json")
+
+
+@app.route("/sw.js")
+def service_worker():
+    # Served from the top of the site (not /static/) so it may control
+    # every page. no-cache: browsers check for a new version each time.
+    response = send_from_directory(app.static_folder, "sw.js",
+                                   mimetype="application/javascript")
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@app.route("/offline")
+def offline():
+    return render_template("offline.html")
 
 # --- Members -----------------------------------------------------------------
 
