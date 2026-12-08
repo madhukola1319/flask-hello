@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_cart_button.html" import add_to_cart with context %}
+{% from "_heart.html" import heart with context %}
+{% from "_reviews.html" import reviews_section with context %}
+
+{% block title %}{{ book.title }}{% endblock %}
+
+{% block content %}
+    <style>
+        .book-page { display: flex; gap: 32px; flex-wrap: wrap; align-items: flex-start; }
+        .book-page img {
+            height: 300px; max-width: 100%; object-fit: contain;
+            background: rgba(255, 255, 255, 0.7); border-radius: 12px; padding: 10px;
+        }
+        .book-info { max-width: 520px; }
+        .price { font-size: 24px; font-weight: 600; }
+    </style>
+
+    <p><a href="{{ url_for('books') }}">Books</a> ›
+       <a href="{{ url_for('book_category', slug=book.category.slug) }}">{{ book.category.name }}</a></p>
+
+    <div class="book-page" id="book-{{ book.id }}">
+        <img src="{{ book.image }}" alt="Cover of {{ book.title }}">
+        <div class="book-info">
+            <h1>{{ book.title }}</h1>
+            <p class="price">£{{ book.price }} {{ heart("book", book.id, book.id in fav_ids) }}</p>
+            <p>{{ add_to_cart(book.id) }}</p>
+        </div>
+    </div>
+
+    {{ reviews_section() }}
+{% endblock %}

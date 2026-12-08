@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_cart_button.html" import add_to_cart with context %}
+{% from "_reviews.html" import reviews_section with context %}
 
 {% block title %}{{ product.title }}{% endblock %}
 
@@ -45,7 +46,12 @@
             {% if product.brand %}<p class="brand">by {{ product.brand }}</p>{% endif %}
             <p class="price">£{{ product.price }}</p>
             {% if product.rating is not none %}
-                <p><span class="stars">★ {{ "%.1f" | format(product.rating) }}</span> out of 5</p>
+                <p><span class="stars">★ {{ "%.1f" | format(product.rating) }}</span> out of 5
+                   <span class="brand">(DummyJSON's rating)</span></p>
+                {% if review_count %}
+                    <p><a href="#reviews">{{ review_count }} customer
+                       {{ "review" if review_count == 1 else "reviews" }}</a></p>
+                {% endif %}
             {% endif %}
             <p>{{ product.description }}</p>
             {% if product.stock > 0 %}
@@ -56,4 +62,6 @@
             {% endif %}
         </div>
     </div>
+
+    {{ reviews_section() }}
 {% endblock %}

@@ -23,7 +23,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from models import (db, Member, User, Category, Book,
                     CartItem, ProductCategory, Product, ProductCartItem,
-                    Order, OrderItem, ORDER_STATUSES,
+                    Order, OrderItem, Review, ORDER_STATUSES,
                     AWAITING_PAYMENT, add_starting_members)
 from products import fetch_products, save_products
 from emails import send_order_placed, send_status_changed
@@ -465,7 +465,8 @@ def books():
                  .filter(Book.title.ilike(contains(q), escape="\\"))
                  .order_by(Book.title).all())
         return render_template("books.html", q=q, found=found,
-                               fav_ids=favourite_ids("books"))
+                               fav_ids=favourite_ids("books"),
+                               ratings=review_summaries("book", [b.id for b in found]))
 
     # The topics, each with how many books it has, in ONE query:
     # SELECT categories.*, COUNT(books.id) FROM categories
@@ -485,7 +486,8 @@ def book_category(slug):
     # category.books follows the link to this topic's books.
     return render_template("book_category.html",
                            category=category, books=category.books,
-                           fav_ids=favourite_ids("books"))
+                           fav_ids=favourite_ids("books"),
+                           ratings=review_summaries("book", [b.id for b in category.books]))
 
 
 # --- Products --------------------------------------------------------------------
@@ -501,7 +503,8 @@ def products():
                              Product.brand.ilike(pattern, escape="\\"),
                              ProductCategory.name.ilike(pattern, escape="\\")))
                  .order_by(Product.title).all())
-        return render_template("products.html", q=q, found=found)
+        return render_template("products.html", q=q, found=found,
+                               ratings=review_summaries("product", [p.id for p in found]))
 
     # The topics with their number of products, as on the Books page.
     topics = (db.session.query(ProductCategory, func.count(Product.id))
@@ -514,13 +517,133 @@ def products():
 def product_category(slug):
     category = ProductCategory.query.filter_by(slug=slug).first_or_404()
     return render_template("product_category.html", category=category,
-                           products=category.products)
+                           products=category.products,
+                           ratings=review_summaries("product", [p.id for p in category.products]))
 
 
 @app.route("/product/<int:product_id>")
 def product_detail(product_id):
     product = db.get_or_404(Product, product_id)
-    return render_template("product.html", product=product)
+    return render_template("product.html", product=product,
+                           **review_details("product", product.id))
+
+
+@app.route("/book/<int:book_id>")
+def book_detail(book_id):
+    book = db.get_or_404(Book, book_id)
+    return render_template("book.html", book=book,
+                           fav_ids=favourite_ids("books"),
+                           **review_details("book", book.id))
+
+
+# --- Reviews ---------------------------------------------------------------------
+# One table holds the reviews of books AND products. Which column links a
+# review to its item depends on the kind:
+REVIEW_COLUMNS = {"book": Review.book_id, "product": Review.product_id}
+REVIEW_ITEMS = {"book": Book, "product": Product}
+MAX_COMMENT = 1000
+
+
+def review_summaries(kind, item_ids):
+    """The average stars and number of reviews for many items at once, as
+    {item_id: (average, count)}, in ONE query:
+        SELECT book_id, AVG(rating), COUNT(id) FROM reviews
+          WHERE book_id IN (...) GROUP BY book_id
+    Items without reviews aren't in the dictionary."""
+    column = REVIEW_COLUMNS[kind]
+    if not item_ids:
+        return {}
+    rows = (db.session.query(column, func.avg(Review.rating), func.count(Review.id))
+            .filter(column.in_(item_ids)).group_by(column).all())
+    return {item_id: (float(average), count) for item_id, average, count in rows}
+
+
+def buyers_of(kind, item_id):
+    """The ids of users who have a placed (not just awaiting payment)
+    order containing this item: their reviews get a "Bought it" badge."""
+    column = OrderItem.book_id if kind == "book" else OrderItem.product_id
+    rows = (db.session.query(Order.user_id).join(OrderItem)
+            .filter(column == item_id, Order.status != AWAITING_PAYMENT)
+            .distinct().all())
+    return {user_id for (user_id,) in rows}
+
+
+def review_details(kind, item_id):
+    """Everything a book or product page needs to show its reviews."""
+    column = REVIEW_COLUMNS[kind]
+    reviews = (Review.query.filter(column == item_id)
+               .order_by(Review.created_at.desc(), Review.id.desc()).all())
+    mine = None
+    if current_user.is_authenticated:
+        mine = next((r for r in reviews if r.user_id == current_user.id), None)
+    count = len(reviews)
+    average = sum(r.rating for r in reviews) / count if count else None
+    return {"review_kind": kind, "review_item_id": item_id,
+            "reviews": reviews, "my_review": mine,
+            "review_count": count, "review_average": average,
+            "buyer_ids": buyers_of(kind, item_id),
+            "max_comment": MAX_COMMENT}
+
+
+def item_page(kind, item_id):
+    """The address of a book's or product's page, at its reviews."""
+    endpoint = "book_detail" if kind == "book" else "product_detail"
+    return url_for(endpoint, **{f"{kind}_id": item_id}) + "#reviews"
+
+
+@app.route("/reviews/<any(book, product):kind>/<int:item_id>", methods=["POST"])
+@login_required
+def save_review(kind, item_id):
+    """Write a review, or change your own: one per person per item."""
+    db.get_or_404(REVIEW_ITEMS[kind], item_id)
+    try:
+        rating = int(request.form.get("rating", ""))
+    except ValueError:
+        rating = 0
+    comment = request.form.get("comment", "").strip()
+    if not 1 <= rating <= 5:
+        flash("Please choose from 1 to 5 stars.")
+        return redirect(item_page(kind, item_id))
+    if len(comment) > MAX_COMMENT:
+        flash(f"Please keep your review to {MAX_COMMENT} characters.")
+        return redirect(item_page(kind, item_id))
+
+    column = REVIEW_COLUMNS[kind]
+    review = Review.query.filter(column == item_id,
+                                 Review.user_id == current_user.id).first()
+    if review is None:
+        review = Review(user_id=current_user.id, **{f"{kind}_id": item_id})
+        db.session.add(review)
+        message = "Thank you for your review!"
+    else:
+        review.updated_at = datetime.now(timezone.utc)
+        message = "Your review was updated."
+    review.rating = rating
+    review.comment = comment or None
+    try:
+        db.session.commit()
+    except IntegrityError:
+        # Two clicks at once could both try to add a review; the
+        # database's one-per-person rule stops the second.
+        db.session.rollback()
+        message = "You've already reviewed this."
+    flash(message)
+    return redirect(item_page(kind, item_id))
+
+
+@app.route("/reviews/<int:review_id>/delete", methods=["POST"])
+@login_required
+def delete_review(review_id):
+    """Delete your own review. Admins can delete anyone's (moderation)."""
+    review = db.get_or_404(Review, review_id)
+    if review.user_id != current_user.id and not current_user.is_admin:
+        abort(403)
+    kind = "book" if review.book_id is not None else "product"
+    item_id = review.book_id if kind == "book" else review.product_id
+    db.session.delete(review)
+    db.session.commit()
+    flash("The review was deleted.")
+    return redirect(item_page(kind, item_id))
 
 
 # --- Favourites -----------------------------------------------------------------
@@ -569,7 +692,8 @@ def favourites():
     return render_template(
         "favourites.html",
         books=current_user.favourite_books,
-        book_fav_ids={b.id for b in current_user.favourite_books})
+        book_fav_ids={b.id for b in current_user.favourite_books},
+        ratings=review_summaries("book", [b.id for b in current_user.favourite_books]))
 
 
 # --- Admins --------------------------------------------------------------------

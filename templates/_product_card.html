@@ -5,13 +5,17 @@
    q (optional) is a search word to highlight in the name. #}
 
 {% from "_cart_button.html" import add_to_cart with context %}
+{% from "_reviews.html" import card_rating with context %}
 
-{% macro product_card(product, q="") %}
+{# ratings: our customers' review summaries, {product_id: (average, count)}.
+   The ★ 4.7 next to the price is DummyJSON's own rating. #}
+{% macro product_card(product, q="", ratings={}) %}
     {% set link = url_for('product_detail', product_id=product.id) %}
     <div class="product-card" id="product-{{ product.id }}">
         <a href="{{ link }}"><img src="{{ product.thumbnail }}" alt="{{ product.title }}" loading="lazy"></a>
         <p><a class="title" href="{{ link }}">{{ product.title | highlight(q) }}</a><br>
-           {% if product.brand %}<span class="brand">{{ product.brand | highlight(q) }}</span>{% endif %}</p>
+           {% if product.brand %}<span class="brand">{{ product.brand | highlight(q) }}</span><br>{% endif %}
+           {{ card_rating(ratings.get(product.id)) }}</p>
         <p><strong>£{{ product.price }}</strong>
            {% if product.rating is not none %}<span class="stars">★ {{ "%.1f" | format(product.rating) }}</span>{% endif %}</p>
         {% if product.stock > 0 %}

@@ -1,0 +1,73 @@
+{# Reviews: star displays and the reviews section of a book or product page.
+   Use in a page with:
+       {% from "_reviews.html" import stars, card_rating, reviews_section with context %} #}
+
+{# Five stars, filled up to the rating (rounded): 4.4 -> ★★★★☆ #}
+{% macro stars(rating) %}
+    {%- set full = (rating | round) | int -%}
+    <span class="stars" title="{{ '%.1f' | format(rating) }} out of 5">{{ "★" * full }}{{ "☆" * (5 - full) }}</span>
+{%- endmacro %}
+
+{# The small line on a book or product card: ★★★★☆ (3). Nothing if there
+   are no reviews. "summary" is (average, count) from review_summaries. #}
+{% macro card_rating(summary) %}
+    {%- if summary -%}
+        <span class="review-summary">{{ stars(summary[0]) }} ({{ summary[1] }})</span>
+    {%- endif -%}
+{%- endmacro %}
+
+{# The whole reviews part of a book or product page. It reads what
+   review_details() in hello.py passed to the page (reviews, my_review...). #}
+{% macro reviews_section() %}
+    <section id="reviews" class="reviews">
+        <h2>Customer reviews</h2>
+        {% if review_count %}
+            <p class="review-average">{{ stars(review_average) }}
+               <strong>{{ "%.1f" | format(review_average) }}</strong> out of 5 ·
+               {{ review_count }} {{ "review" if review_count == 1 else "reviews" }}</p>
+        {% else %}
+            <p>No reviews yet.</p>
+        {% endif %}
+
+        {# The form: write a review, or change yours. #}
+        {% if current_user.is_authenticated %}
+            <form method="post" class="review-form"
+                  action="{{ url_for('save_review', kind=review_kind, item_id=review_item_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <h3>{{ "Change your review" if my_review else "Write a review" }}</h3>
+                {# Five radio buttons: only one can be chosen. #}
+                <div class="star-choice">
+                    {% for n in range(5, 0, -1) %}
+                        <label><input type="radio" name="rating" value="{{ n }}" required
+                                      {{ "checked" if my_review and my_review.rating == n }}>
+                               {{ "★" * n }}{{ "☆" * (5 - n) }}</label>
+                    {% endfor %}
+                </div>
+                <textarea name="comment" rows="3" maxlength="{{ max_comment }}"
+                          placeholder="What did you think? (optional)">{{ my_review.comment or "" if my_review }}</textarea>
+                <p><button type="submit" class="cart-button">
+                       {{ "Update review" if my_review else "Post review" }}</button></p>
+            </form>
+        {% else %}
+            <p><a href="{{ url_for('login', next=request.full_path ~ '#reviews') }}">Log in</a> to write a review.</p>
+        {% endif %}
+
+        {% for review in reviews %}
+            <div class="review">
+                <p>{{ stars(review.rating) }}
+                   <strong>{{ review.user.username }}</strong>
+                   {% if review.user_id in buyer_ids %}<span class="bought">✓ Bought it</span>{% endif %}
+                   <span class="review-date">{{ review.created_at.strftime("%d %b %Y") }}{{ " (edited)" if review.updated_at }}</span></p>
+                {% if review.comment %}<p class="review-text">{{ review.comment }}</p>{% endif %}
+                {# Your own review, or any review for an admin: a Delete button. #}
+                {% if current_user.is_authenticated and (review.user_id == current_user.id or current_user.is_admin) %}
+                    <form method="post" action="{{ url_for('delete_review', review_id=review.id) }}" class="inline-form"
+                          onsubmit="return confirm('Delete this review?');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="link-button">Delete</button>
+                    </form>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </section>
+{% endmacro %}

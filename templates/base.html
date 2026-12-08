@@ -83,6 +83,32 @@
         .stars { color: #b8860b; white-space: nowrap; }
         .out-of-stock { color: #a4262c; font-weight: 600; }
 
+        /* --- Reviews (templates/_reviews.html) --- */
+        .review-summary { font-size: 13px; white-space: nowrap; }
+        .reviews { margin-top: 32px; max-width: 720px; }
+        .review-average { font-size: 16px; }
+        .review-form {
+            background: rgba(255, 255, 255, 0.7); padding: 4px 16px 8px;
+            border-radius: 10px; margin: 12px 0 20px;
+        }
+        .review-form h3 { font-size: 16px; font-weight: 600; }
+        .review-form textarea { width: 100%; box-sizing: border-box; }
+        .star-choice { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+        .star-choice label { color: #b8860b; cursor: pointer; font-size: 16px; }
+        .review { border-top: 1px solid rgba(0, 0, 0, 0.12); padding: 6px 0; }
+        .review-text { white-space: pre-line; }   /* keep the writer's line breaks */
+        .review-date { color: #666; font-size: 13px; margin-left: 6px; }
+        .bought {
+            background: #e8f5e9; color: #1b5e20; font-size: 12px; font-weight: 600;
+            padding: 1px 8px; border-radius: 10px; margin-left: 6px;
+        }
+        .link-button {
+            background: none; border: none; padding: 0; color: #a4262c;
+            cursor: pointer; text-decoration: underline; font-size: 13px;
+        }
+        a.book-title { color: inherit; text-decoration: none; }
+        a.book-title:hover { text-decoration: underline; color: #1a0dab; }
+
         /* Buttons and form boxes don't follow the page font by default. */
         button, input, textarea { font-family: inherit; }
 

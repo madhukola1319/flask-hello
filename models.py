@@ -369,6 +369,50 @@ class ProductCartItem(db.Model):
         return self.unit_price * self.quantity
 
 
+# --- Reviews -----------------------------------------------------------------------
+#
+#   users 1 ---< reviews >--- 1 book   OR   1 product
+#
+# One table for both: each review fills in book_id OR product_id, never
+# both. The database itself enforces the rules (__table_args__ below), so
+# even a bug in the app couldn't save a broken review.
+
+class Review(db.Model):
+    __tablename__ = "reviews"
+    __table_args__ = (
+        # One review per person per book, and per product. (Rows where
+        # book_id is empty don't clash: in SQL, NULL never equals NULL.)
+        db.UniqueConstraint("user_id", "book_id", name="reviews_user_book_key"),
+        db.UniqueConstraint("user_id", "product_id",
+                            name="reviews_user_product_key"),
+        # CHECK constraints: the database refuses rows that break them.
+        db.CheckConstraint("rating BETWEEN 1 AND 5", name="reviews_rating_check"),
+        db.CheckConstraint("(book_id IS NULL) <> (product_id IS NULL)",
+                           name="reviews_one_item_check"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"),
+                        nullable=False)
+    # ondelete="CASCADE": when "load-data" removes a book or product, the
+    # database deletes its reviews too.
+    book_id = db.Column(db.Integer, db.ForeignKey("books.id", ondelete="CASCADE"),
+                        nullable=True, index=True)
+    product_id = db.Column(db.Integer,
+                           db.ForeignKey("products.id", ondelete="CASCADE"),
+                           nullable=True, index=True)
+    rating = db.Column(db.Integer, nullable=False)       # 1 to 5 stars
+    comment = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           server_default=func.now())
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    user = db.relationship("User")
+
+    def __repr__(self):
+        return f"<Review {self.rating} by user {self.user_id}>"
+
+
 # The order statuses, in order. The first item is what the database
 # stores; the second is what people see.
 ORDER_STATUSES = [

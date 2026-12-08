@@ -10,7 +10,7 @@
 
     <div class="product-grid">
     {% for product in products %}
-        {{ product_card(product) }}
+        {{ product_card(product, ratings=ratings) }}
     {% endfor %}
     </div>
 
