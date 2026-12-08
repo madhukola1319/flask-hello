@@ -12,7 +12,7 @@
     {% if current_user.is_authenticated %}
         {# Saving a favourite changes data, so it's a POST form. #}
         <form method="post" class="heart-form"
-              action="{{ url_for('toggle_book_favourite' if kind == 'book' else 'toggle_quote_favourite', item_id=item_id) }}">
+              action="{{ url_for('toggle_book_favourite', item_id=item_id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="next" value="{{ come_back }}">
             {% if is_favourite %}

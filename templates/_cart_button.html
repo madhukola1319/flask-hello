@@ -1,12 +1,13 @@
 {# A reusable "Add to cart" button. Use it in a page with:
        {% from "_cart_button.html" import add_to_cart with context %}
-       {{ add_to_cart(book.id) }} #}
+       {{ add_to_cart(book.id) }}                  for a book
+       {{ add_to_cart(product.id, "product") }}    for a product #}
 
-{% macro add_to_cart(book_id) %}
-    {# Come back to this page, at this book, after adding. #}
-    {% set come_back = request.full_path ~ "#book-" ~ book_id %}
+{% macro add_to_cart(item_id, kind="book") %}
+    {# Come back to this page, at this book or product, after adding. #}
+    {% set come_back = request.full_path ~ "#" ~ kind ~ "-" ~ item_id %}
     {% if current_user.is_authenticated %}
-        <form method="post" class="cart-form" action="{{ url_for('add_to_cart', book_id=book_id) }}">
+        <form method="post" class="cart-form" action="{{ url_for('add_to_cart', kind=kind, item_id=item_id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="next" value="{{ come_back }}">
             <button type="submit" class="cart-button">🛒 Add to cart</button>

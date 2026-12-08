@@ -13,12 +13,6 @@
         }
         .book { text-align: center; }
         .book img { height: 160px; }
-        blockquote {
-            border-left: 4px solid #ccc;
-            margin: 20px 0;
-            padding-left: 16px;
-            font-size: 18px;
-        }
     </style>
 
     <h1>♥ My favourites</h1>
@@ -41,15 +35,4 @@
     {% else %}
         <p>No favourite books yet. Find some on the <a href="{{ url_for('books') }}">Books</a> page.</p>
     {% endif %}
-
-    <h2>Quotes ({{ quotes | length }})</h2>
-    {% for quote in quotes %}
-        <blockquote id="quote-{{ quote.id }}">
-            {{ quote.text }}
-            {{ heart("quote", quote.id, quote.id in quote_fav_ids) }}<br>
-            <small>– <a href="{{ url_for('author_quotes', author_slug=quote.author.slug) }}">{{ quote.author.name }}</a></small>
-        </blockquote>
-    {% else %}
-        <p>No favourite quotes yet. Find some on the <a href="{{ url_for('quotes') }}">Quotes</a> page.</p>
-    {% endfor %}
 {% endblock %}

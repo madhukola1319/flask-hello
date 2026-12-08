@@ -49,7 +49,7 @@
             <h2>Your order</h2>
             <table class="shop-table">
                 {% for item in items %}
-                    <tr><td>{{ item.quantity }} ×</td><td>{{ item.book.title }}</td><td>£{{ item.line_total }}</td></tr>
+                    <tr><td>{{ item.quantity }} ×</td><td>{{ item.title }}</td><td>£{{ item.line_total }}</td></tr>
                 {% endfor %}
                 <tr class="total-row"><td></td><td>Total</td><td>£{{ total }}</td></tr>
             </table>

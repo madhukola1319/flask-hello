@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "_product_card.html" import product_card with context %}
+
+{% block title %}{{ category.name }}{% endblock %}
+
+{% block content %}
+    <h1>{{ category.name }}</h1>
+    <p>{{ products | length }} {{ "product" if products | length == 1 else "products" }}
+       (from the DummyJSON practice API, saved in our database)</p>
+
+    <div class="product-grid">
+    {% for product in products %}
+        {{ product_card(product) }}
+    {% endfor %}
+    </div>
+
+    <p><a href="{{ url_for('products') }}">Back to all topics</a></p>
+{% endblock %}

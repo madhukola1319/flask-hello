@@ -1,6 +1,9 @@
-# Scrapes the two practice sites ONCE and saves everything in the database.
-# The Books and Quotes pages then read from the database, which is fast,
-# instead of downloading the sites on every visit.
+# Scrapes the practice book site ONCE and saves everything in the database.
+# The Books pages then read from the database, which is fast, instead of
+# downloading the site on every visit.
+#
+# (It used to scrape quotes.toscrape.com too, for a Quotes page that has
+# since been removed. save_everything can still save quotes if given them.)
 #
 # Run it in the terminal (again any time you want fresh data):
 #   python -m flask --app hello load-data
@@ -10,12 +13,11 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
 from models import db, Category, Book, Author, Quote
-from scraper import (get_categories_with_previews, get_books, get_quotes,
-                     get_authors)
+from scraper import get_categories_with_previews, get_books
 
 
 def scrape_everything(echo=print):
-    """Download all topics, books, quotes and author photos.
+    """Download all book topics and their books.
     Returns them as plain Python lists; nothing is saved yet."""
     echo("Downloading the book topics and their covers...")
     categories = get_categories_with_previews()
@@ -25,11 +27,7 @@ def scrape_everything(echo=print):
     with ThreadPoolExecutor(max_workers=10) as pool:
         book_lists = list(pool.map(get_books, [c["slug"] for c in categories]))
 
-    echo("Downloading the quotes and author photos...")
-    quotes = get_quotes()
-    authors = get_authors(quotes)
-
-    return categories, book_lists, quotes, authors
+    return categories, book_lists
 
 
 def price_number(price_text):
@@ -38,7 +36,7 @@ def price_number(price_text):
     return Decimal(re.sub(r"[^\d.]", "", price_text))
 
 
-def save_everything(categories, book_lists, quotes, authors):
+def save_everything(categories, book_lists, quotes=None, authors=None):
     """Bring the saved books and quotes in line with freshly scraped ones.
 
     Rows that are already saved are UPDATED, not deleted and added again,
@@ -49,6 +47,9 @@ def save_everything(categories, book_lists, quotes, authors):
       a topic by its slug,  a book by its topic + title,
       an author by slug,    a quote by its author + text.
     Anything no longer on the website is deleted (with its favourites).
+
+    Without quotes and authors (as load-data now does), the saved quotes
+    are left exactly as they are.
     """
     # --- Topics and their books ---
     # A dictionary from slug to the saved topic, for quick lookups.
@@ -81,6 +82,11 @@ def save_everything(categories, book_lists, quotes, authors):
 
     for gone in old_topics.values():
         db.session.delete(gone)                # and its books, by cascade
+
+    if quotes is None or authors is None:
+        db.session.commit()
+        return {"topics": len(categories),
+                "books": sum(len(books) for books in book_lists)}
 
     # --- Authors and their quotes ---
     old_authors = {a.slug: a for a in Author.query.all()}

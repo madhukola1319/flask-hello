@@ -30,7 +30,7 @@
         <div class="demo-note">
             <p><b>This order hasn't been paid yet.</b>
                {% if payments_on %}Pay on Stripe's secure page (test mode: use
-               card 4242 4242 4242 4242), or cancel the order to put its books
+               card 4242 4242 4242 4242), or cancel the order to put its items
                back in your cart.{% endif %}</p>
             {% if order.user_id == current_user.id %}
                 {% if payments_on %}
@@ -52,7 +52,7 @@
     {% endif %}
 
     <table class="shop-table">
-        <tr><th>Book</th><th>Price</th><th>Quantity</th><th>Subtotal</th></tr>
+        <tr><th>Item</th><th>Price</th><th>Quantity</th><th>Subtotal</th></tr>
         {% for item in order.items %}
             <tr><td>{{ item.title }}</td><td>£{{ item.unit_price }}</td>
                 <td>{{ item.quantity }}</td><td>£{{ item.line_total }}</td></tr>

@@ -1,0 +1,23 @@
+{# One product as a card: picture, name, brand, price, stars, Add to cart.
+   Use it in a page with:
+       {% from "_product_card.html" import product_card with context %}
+       {{ product_card(product) }}
+   q (optional) is a search word to highlight in the name. #}
+
+{% from "_cart_button.html" import add_to_cart with context %}
+
+{% macro product_card(product, q="") %}
+    {% set link = url_for('product_detail', product_id=product.id) %}
+    <div class="product-card" id="product-{{ product.id }}">
+        <a href="{{ link }}"><img src="{{ product.thumbnail }}" alt="{{ product.title }}" loading="lazy"></a>
+        <p><a class="title" href="{{ link }}">{{ product.title | highlight(q) }}</a><br>
+           {% if product.brand %}<span class="brand">{{ product.brand | highlight(q) }}</span>{% endif %}</p>
+        <p><strong>£{{ product.price }}</strong>
+           {% if product.rating is not none %}<span class="stars">★ {{ "%.1f" | format(product.rating) }}</span>{% endif %}</p>
+        {% if product.stock > 0 %}
+            <p>{{ add_to_cart(product.id, "product") }}</p>
+        {% else %}
+            <p class="out-of-stock">Out of stock</p>
+        {% endif %}
+    </div>
+{% endmacro %}

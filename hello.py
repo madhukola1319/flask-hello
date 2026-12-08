@@ -21,9 +21,11 @@ from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from models import (db, Member, User, Category, Book, Author, Quote,
-                    CartItem, Order, OrderItem, ORDER_STATUSES,
+from models import (db, Member, User, Category, Book,
+                    CartItem, ProductCategory, Product, ProductCartItem,
+                    Order, OrderItem, ORDER_STATUSES,
                     AWAITING_PAYMENT, add_starting_members)
+from products import fetch_products, save_products
 from emails import send_order_placed, send_status_changed
 from payments import (payments_enabled, create_checkout_session,
                       fetch_checkout_session, session_paid_for)
@@ -170,15 +172,27 @@ def create_user(username, password):
     click.echo(message)
 
 
-# --- Command to scrape the books and quotes into the database ----------------
+# --- Command to scrape the books (and products) into the database ------------
 # Run in the terminal:  python -m flask --app hello load-data
 # It takes about a minute. Run it again any time to refresh the data.
+# (The Quotes page was removed; quotes already saved are left as they are.)
 @app.cli.command("load-data")
 def load_data_command():
-    scraped = scrape_everything(echo=click.echo)
-    counts = save_everything(*scraped)
-    click.echo("Saved {topics} topics, {books} books, {authors} authors "
-               "and {quotes} quotes.".format(**counts))
+    categories, book_lists = scrape_everything(echo=click.echo)
+    counts = save_everything(categories, book_lists)
+    click.echo("Saved {topics} topics and {books} books.".format(**counts))
+    load_products_command.callback()     # and the products too
+
+
+# --- Command to download the products into the database ----------------------
+# Run in the terminal:  python -m flask --app hello load-products
+# It takes a few seconds (one request to DummyJSON's API).
+@app.cli.command("load-products")
+def load_products_command():
+    click.echo("Downloading the products from DummyJSON...")
+    counts = save_products(*fetch_products())
+    click.echo("Saved {topics} product topics and {products} products."
+               .format(**counts))
 
 @app.route("/")
 def index():
@@ -424,7 +438,7 @@ def contains(text):
 @app.template_filter("highlight")
 def highlight(text, word):
     """Jinja filter: wrap each place the word appears in <mark>...</mark>,
-    which browsers show highlighted. Used as {{ quote.text | highlight(q) }}.
+    which browsers show highlighted. Used as {{ book.title | highlight(q) }}.
 
     The text is split at the word ("(...)" keeps the matches in the list):
         "All you need is love" -> ["All you need is ", "love", ""]
@@ -474,46 +488,52 @@ def book_category(slug):
                            fav_ids=favourite_ids("books"))
 
 
-# --- Quotes --------------------------------------------------------------------
+# --- Products --------------------------------------------------------------------
 
-@app.route("/quotes")
-def quotes():
+@app.route("/products")
+def products():
     q = read_search()
     if q:
-        # Quotes whose text OR author's name contains the search words.
-        found = (Quote.query.join(Author)
-                 .filter(or_(Quote.text.ilike(contains(q), escape="\\"),
-                             Author.name.ilike(contains(q), escape="\\")))
-                 .order_by(Author.name, Quote.id).all())
-        return render_template("quotes.html", q=q, found=found,
-                               fav_ids=favourite_ids("quotes"))
+        # Products whose title, brand or topic contains the search words.
+        pattern = contains(q)
+        found = (Product.query.join(ProductCategory)
+                 .filter(or_(Product.title.ilike(pattern, escape="\\"),
+                             Product.brand.ilike(pattern, escape="\\"),
+                             ProductCategory.name.ilike(pattern, escape="\\")))
+                 .order_by(Product.title).all())
+        return render_template("products.html", q=q, found=found)
 
-    # The authors, each with their number of quotes (as for the topics).
-    authors = (db.session.query(Author, func.count(Quote.id))
-               .outerjoin(Quote).group_by(Author.id)
-               .order_by(func.lower(Author.name)).all())
-    return render_template("quotes.html", q=q, authors=authors)
+    # The topics with their number of products, as on the Books page.
+    topics = (db.session.query(ProductCategory, func.count(Product.id))
+              .outerjoin(Product).group_by(ProductCategory.id)
+              .order_by(ProductCategory.name).all())
+    return render_template("products.html", q=q, topics=topics)
 
 
-@app.route("/quotes/<string:author_slug>/")
-def author_quotes(author_slug):
-    author = Author.query.filter_by(slug=author_slug).first_or_404()
-    return render_template("author_quotes.html",
-                           author=author, quotes=author.quotes,
-                           fav_ids=favourite_ids("quotes"))
+@app.route("/products/<string:slug>/")
+def product_category(slug):
+    category = ProductCategory.query.filter_by(slug=slug).first_or_404()
+    return render_template("product_category.html", category=category,
+                           products=category.products)
+
+
+@app.route("/product/<int:product_id>")
+def product_detail(product_id):
+    product = db.get_or_404(Product, product_id)
+    return render_template("product.html", product=product)
 
 
 # --- Favourites -----------------------------------------------------------------
 
 def favourite_ids(kind):
-    """The ids of the logged-in user's favourite "books" or "quotes", as a
-    set, so a page can show a full heart for each one: {17, 240, ...}.
-    Nobody logged in means no favourites."""
-    if not current_user.is_authenticated:
+    """The ids of the logged-in user's favourite "books", as a set, so a
+    page can show a full heart for each one: {17, 240, ...}.
+    Nobody logged in means no favourites.
+    (Favourite quotes are still in the database, but the Quotes page was
+    removed, so they aren't shown.)"""
+    if not current_user.is_authenticated or kind != "books":
         return set()
-    items = (current_user.favourite_books if kind == "books"
-             else current_user.favourite_quotes)
-    return {item.id for item in items}
+    return {book.id for book in current_user.favourite_books}
 
 
 def toggle_favourite(favourites, item):
@@ -542,13 +562,6 @@ def toggle_book_favourite(item_id):
                             db.get_or_404(Book, item_id))
 
 
-@app.route("/quotes/<int:item_id>/favourite", methods=["POST"])
-@login_required
-def toggle_quote_favourite(item_id):
-    return toggle_favourite(current_user.favourite_quotes,
-                            db.get_or_404(Quote, item_id))
-
-
 @app.route("/favourites")
 @login_required
 def favourites():
@@ -556,9 +569,7 @@ def favourites():
     return render_template(
         "favourites.html",
         books=current_user.favourite_books,
-        quotes=current_user.favourite_quotes,
-        book_fav_ids={b.id for b in current_user.favourite_books},
-        quote_fav_ids={q.id for q in current_user.favourite_quotes})
+        book_fav_ids={b.id for b in current_user.favourite_books})
 
 
 # --- Admins --------------------------------------------------------------------
@@ -604,7 +615,14 @@ def send_test_email_command(to):
 
 # --- Shop: the cart -------------------------------------------------------------------
 
-MAX_QUANTITY = 10   # the most copies of one book per order
+MAX_QUANTITY = 10   # the most of one book or product per order
+
+# The cart has two kinds of line: books and products. For each kind:
+# (its cart table, the thing being bought, the cart table's column for it).
+CART_KINDS = {
+    "book": (CartItem, Book, "book_id"),
+    "product": (ProductCartItem, Product, "product_id"),
+}
 
 
 @app.context_processor
@@ -614,9 +632,30 @@ def cart_count():
     if not current_user.is_authenticated:
         return {"cart_count": 0}
     # SELECT SUM(quantity) FROM cart_items WHERE user_id = ...
-    count = (db.session.query(func.coalesce(func.sum(CartItem.quantity), 0))
-             .filter(CartItem.user_id == current_user.id).scalar())
+    # and the same for product_cart_items, added together.
+    count = 0
+    for table, _, _ in CART_KINDS.values():
+        count += (db.session.query(func.coalesce(func.sum(table.quantity), 0))
+                  .filter(table.user_id == current_user.id).scalar())
     return {"cart_count": count}
+
+
+def cart_line(kind, item_id):
+    """The logged-in user's cart line for this book or product, or None."""
+    table, _, _ = CART_KINDS[kind]
+    return db.session.get(table, (current_user.id, item_id))
+
+
+def put_in_cart(kind, item_id, quantity):
+    """Add to the cart (as a new line, or onto the line already there),
+    never above MAX_QUANTITY. Returns the line."""
+    table, _, column = CART_KINDS[kind]
+    line = cart_line(kind, item_id)
+    if line is None:
+        line = table(user_id=current_user.id, quantity=0, **{column: item_id})
+        db.session.add(line)
+    line.quantity = min(line.quantity + quantity, MAX_QUANTITY)
+    return line
 
 
 def back_to(default):
@@ -626,20 +665,33 @@ def back_to(default):
     return redirect(next_page if is_safe_next(next_page) else default)
 
 
-@app.route("/cart/add/<int:book_id>", methods=["POST"])
+# Each route below has two addresses: one for books (as before) and one
+# for products. "defaults" fills in kind, so one function serves both:
+#   /cart/add/17           -> add_to_cart(kind="book", item_id=17)
+#   /cart/add/product/5    -> add_to_cart(kind="product", item_id=5)
+# url_for("add_to_cart", kind="product", item_id=5) picks the right one.
+@app.route("/cart/add/<int:item_id>", methods=["POST"],
+           defaults={"kind": "book"})
+@app.route("/cart/add/product/<int:item_id>", methods=["POST"],
+           defaults={"kind": "product"})
 @login_required
-def add_to_cart(book_id):
-    book = db.get_or_404(Book, book_id)
-    # Already in the cart? Then add one more copy instead of a new row.
-    item = db.session.get(CartItem, (current_user.id, book.id))
-    if item is None:
-        db.session.add(CartItem(user_id=current_user.id, book=book, quantity=1))
-        flash(f'Added "{book.title}" to your cart.')
-    elif item.quantity < MAX_QUANTITY:
-        item.quantity += 1
-        flash(f'You now have {item.quantity} copies of "{book.title}" in your cart.')
+def add_to_cart(kind, item_id):
+    _, model, _ = CART_KINDS[kind]
+    thing = db.get_or_404(model, item_id)
+    if kind == "product" and thing.stock <= 0:
+        flash(f'Sorry, "{thing.title}" is out of stock.')
+        return back_to(url_for("cart"))
+
+    # Already in the cart? Then add one more instead of a new row.
+    line = cart_line(kind, item_id)
+    if line is None:
+        put_in_cart(kind, item_id, 1)
+        flash(f'Added "{thing.title}" to your cart.')
+    elif line.quantity < MAX_QUANTITY:
+        put_in_cart(kind, item_id, 1)
+        flash(f'You now have {line.quantity} of "{thing.title}" in your cart.')
     else:
-        flash(f"You can order at most {MAX_QUANTITY} copies of one book.")
+        flash(f"You can order at most {MAX_QUANTITY} of one {kind}.")
     db.session.commit()
     return back_to(url_for("cart"))
 
@@ -647,16 +699,19 @@ def add_to_cart(book_id):
 @app.route("/cart")
 @login_required
 def cart():
-    items = current_user.cart_items
+    items = current_user.cart_lines
     total = sum((item.line_total for item in items), 0)
     return render_template("cart.html", items=items, total=total,
                            max_quantity=MAX_QUANTITY)
 
 
-@app.route("/cart/<int:book_id>/update", methods=["POST"])
+@app.route("/cart/<int:item_id>/update", methods=["POST"],
+           defaults={"kind": "book"})
+@app.route("/cart/product/<int:item_id>/update", methods=["POST"],
+           defaults={"kind": "product"})
 @login_required
-def update_cart(book_id):
-    item = db.get_or_404(CartItem, (current_user.id, book_id))
+def update_cart(kind, item_id):
+    item = cart_line(kind, item_id) or abort(404)
     try:
         quantity = int(request.form.get("quantity", ""))
     except ValueError:
@@ -669,10 +724,13 @@ def update_cart(book_id):
     return redirect(url_for("cart"))
 
 
-@app.route("/cart/<int:book_id>/remove", methods=["POST"])
+@app.route("/cart/<int:item_id>/remove", methods=["POST"],
+           defaults={"kind": "book"})
+@app.route("/cart/product/<int:item_id>/remove", methods=["POST"],
+           defaults={"kind": "product"})
 @login_required
-def remove_from_cart(book_id):
-    item = db.get_or_404(CartItem, (current_user.id, book_id))
+def remove_from_cart(kind, item_id):
+    item = cart_line(kind, item_id) or abort(404)
     db.session.delete(item)
     db.session.commit()
     return redirect(url_for("cart"))
@@ -696,7 +754,7 @@ def check_checkout(form):
 @app.route("/checkout", methods=["GET", "POST"])
 @login_required
 def checkout():
-    items = current_user.cart_items
+    items = current_user.cart_lines
     if not items:
         flash("Your cart is empty.")
         return redirect(url_for("cart"))
@@ -723,13 +781,17 @@ def checkout():
     order = Order(user_id=current_user.id, total=total, **form,
                   status=AWAITING_PAYMENT if paying_by_card else "placed")
     for item in items:
-        # Copy the title and price as they are right now.
-        order.items.append(OrderItem(book=item.book, title=item.book.title,
-                                     unit_price=item.book.price,
-                                     quantity=item.quantity))
+        # Copy the title and price as they are right now, and which book
+        # or product it was (book_id=... or product_id=...).
+        _, _, column = CART_KINDS[item.kind]
+        order.items.append(OrderItem(title=item.title,
+                                     unit_price=item.unit_price,
+                                     quantity=item.quantity,
+                                     **{column: item.item_id}))
     db.session.add(order)
     current_user.email = form["email"]   # remember it for next time
-    current_user.cart_items.clear()      # empty the cart
+    current_user.cart_items.clear()      # empty the cart: books
+    current_user.product_cart_items.clear()   # and products
 
     # ONE commit: the order, its lines and the emptied cart are saved
     # together. If anything failed, none of it would be saved.
@@ -840,25 +902,22 @@ def card_payment_done(order_id):
 @app.route("/orders/<int:order_id>/cancel", methods=["POST"])
 @login_required
 def cancel_order(order_id):
-    """Cancel an unpaid order: its books go back in the cart."""
+    """Cancel an unpaid order: its books and products go back in the cart."""
     order = own_order_or_404(order_id)
     if not order.is_awaiting_payment:
         flash("Only orders that haven't been paid can be cancelled.")
         return redirect(url_for("order_detail", order_id=order.id))
 
     for line in order.items:
-        if line.book is None:
-            continue                    # the book no longer exists
-        item = db.session.get(CartItem, (current_user.id, line.book_id))
-        if item is None:
-            db.session.add(CartItem(user_id=current_user.id,
-                                    book_id=line.book_id,
-                                    quantity=min(line.quantity, MAX_QUANTITY)))
-        else:
-            item.quantity = min(item.quantity + line.quantity, MAX_QUANTITY)
+        # Skip a line whose book or product no longer exists (its id was
+        # emptied when "load-data" removed it).
+        if line.book_id is not None:
+            put_in_cart("book", line.book_id, line.quantity)
+        elif line.product_id is not None:
+            put_in_cart("product", line.product_id, line.quantity)
     db.session.delete(order)
     db.session.commit()
-    flash(f"Order #{order_id} was cancelled. Its books are back in your cart.")
+    flash(f"Order #{order_id} was cancelled. Its items are back in your cart.")
     return redirect(url_for("cart"))
 
 

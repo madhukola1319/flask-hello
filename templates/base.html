@@ -66,6 +66,23 @@
            shape (contain) instead of spilling into the next cover. */
         .topic img, .book img { max-width: 100%; object-fit: contain; }
 
+        /* --- Products --- */
+        .product-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 20px;
+        }
+        .product-card {
+            text-align: center; padding: 10px; border-radius: 10px;
+            background: rgba(255, 255, 255, 0.6);
+        }
+        .product-card img { height: 150px; max-width: 100%; object-fit: contain; }
+        .product-card a.title { color: #1a0dab; font-weight: 600; text-decoration: none; }
+        .product-card a.title:hover { text-decoration: underline; }
+        .brand { color: #666; font-size: 13px; }
+        .stars { color: #b8860b; white-space: nowrap; }
+        .out-of-stock { color: #a4262c; font-weight: 600; }
+
         /* Buttons and form boxes don't follow the page font by default. */
         button, input, textarea { font-family: inherit; }
 
@@ -123,7 +140,7 @@
     <nav>
         <span>
             <a href="{{ url_for('books') }}">Books</a> |
-            <a href="{{ url_for('quotes') }}">Quotes</a> |
+            <a href="{{ url_for('products') }}">Products</a> |
             <a href="{{ url_for('members') }}">Members</a>
         </span>
         <span>

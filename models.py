@@ -75,8 +75,19 @@ class User(UserMixin, db.Model):
     cart_items = db.relationship("CartItem", back_populates="user",
                                  cascade="all, delete-orphan",
                                  order_by="CartItem.added_at")
+    product_cart_items = db.relationship("ProductCartItem", back_populates="user",
+                                         cascade="all, delete-orphan",
+                                         order_by="ProductCartItem.added_at")
     orders = db.relationship("Order", back_populates="user",
                              order_by="Order.id.desc()")
+
+    @property
+    def cart_lines(self):
+        """Everything in the cart, books and products, oldest first."""
+        lines = list(self.cart_items) + list(self.product_cart_items)
+        # Lines not saved yet have no added_at: put them last.
+        return sorted(lines, key=lambda line: (line.added_at is None,
+                                               line.added_at or 0))
 
     # The user's favourites, through the link tables below ("secondary").
     # user.favourite_books is a list: append() saves a favourite,
@@ -243,10 +254,119 @@ class CartItem(db.Model):
     user = db.relationship("User", back_populates="cart_items")
     book = db.relationship("Book")
 
+    # The same names as ProductCartItem has, so the cart, checkout and
+    # emails can treat a book line and a product line alike.
+    kind = "book"
+
+    @property
+    def item_id(self):
+        return self.book_id
+
+    @property
+    def title(self):
+        return self.book.title
+
+    @property
+    def unit_price(self):
+        return self.book.price
+
+    @property
+    def image(self):
+        return self.book.image
+
     @property
     def line_total(self):
         # A @property is used like a column: item.line_total
-        return self.book.price * self.quantity
+        return self.unit_price * self.quantity
+
+
+# --- Products (from DummyJSON) --------------------------------------------------
+# Filled by "load-products" (products.py). Like books and their topics:
+#
+#   product_categories 1 ---< many products
+#   users 1 ---< product_cart_items >--- 1 products
+
+class ProductCategory(db.Model):
+    """A product topic, such as Smartphones."""
+
+    __tablename__ = "product_categories"
+
+    id = db.Column(db.Integer, primary_key=True)
+    slug = db.Column(db.String(100), nullable=False, unique=True)  # "smartphones"
+    name = db.Column(db.String(100), nullable=False)               # "Smartphones"
+    cover = db.Column(db.String(500), nullable=True)  # first product's picture
+
+    products = db.relationship("Product", back_populates="category",
+                               order_by="Product.id",
+                               cascade="all, delete-orphan")
+
+    def __repr__(self):
+        return f"<ProductCategory {self.name}>"
+
+
+class Product(db.Model):
+    __tablename__ = "products"
+
+    id = db.Column(db.Integer, primary_key=True)
+    # The product's number at DummyJSON, so a refresh can match it again.
+    source_id = db.Column(db.Integer, nullable=False, unique=True)
+    category_id = db.Column(db.Integer, db.ForeignKey("product_categories.id"),
+                            nullable=False, index=True)
+    title = db.Column(db.String(300), nullable=False)
+    brand = db.Column(db.String(100), nullable=True)
+    description = db.Column(db.Text, nullable=True)
+    price = db.Column(db.Numeric(8, 2), nullable=False)
+    rating = db.Column(db.Numeric(3, 2), nullable=True)     # 0.00 to 5.00
+    stock = db.Column(db.Integer, nullable=False)
+    thumbnail = db.Column(db.String(500), nullable=True)    # small picture
+    # A list of picture addresses. JSON columns hold lists and dictionaries
+    # (Postgres stores them as json; SQLite as text).
+    images = db.Column(db.JSON, nullable=True)
+
+    category = db.relationship("ProductCategory", back_populates="products")
+
+    def __repr__(self):
+        return f"<Product {self.title}>"
+
+
+class ProductCartItem(db.Model):
+    """One product in one user's cart: like CartItem, for products."""
+
+    __tablename__ = "product_cart_items"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"),
+                        primary_key=True)
+    product_id = db.Column(db.Integer,
+                           db.ForeignKey("products.id", ondelete="CASCADE"),
+                           primary_key=True)
+    quantity = db.Column(db.Integer, nullable=False)
+    added_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                         server_default=func.now())
+
+    user = db.relationship("User", back_populates="product_cart_items")
+    product = db.relationship("Product")
+
+    kind = "product"
+
+    @property
+    def item_id(self):
+        return self.product_id
+
+    @property
+    def title(self):
+        return self.product.title
+
+    @property
+    def unit_price(self):
+        return self.product.price
+
+    @property
+    def image(self):
+        return self.product.thumbnail
+
+    @property
+    def line_total(self):
+        return self.unit_price * self.quantity
 
 
 # The order statuses, in order. The first item is what the database
@@ -327,12 +447,17 @@ class OrderItem(db.Model):
     book_id = db.Column(db.Integer,
                         db.ForeignKey("books.id", ondelete="SET NULL"),
                         nullable=True)
+    # Or a product (a line is one or the other), kept the same way.
+    product_id = db.Column(db.Integer,
+                           db.ForeignKey("products.id", ondelete="SET NULL"),
+                           nullable=True)
     title = db.Column(db.String(300), nullable=False)
     unit_price = db.Column(db.Numeric(8, 2), nullable=False)
     quantity = db.Column(db.Integer, nullable=False)
 
     order = db.relationship("Order", back_populates="items")
     book = db.relationship("Book")
+    product = db.relationship("Product")
 
     @property
     def line_total(self):

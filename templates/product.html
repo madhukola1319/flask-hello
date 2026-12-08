@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_cart_button.html" import add_to_cart with context %}
+
+{% block title %}{{ product.title }}{% endblock %}
+
+{% block content %}
+    <style>
+        .product-page { display: flex; gap: 32px; flex-wrap: wrap; align-items: flex-start; }
+        .main-picture {
+            width: 360px; height: 360px; object-fit: contain;
+            background: rgba(255, 255, 255, 0.7); border-radius: 12px;
+        }
+        .pictures { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+        .pictures img {
+            width: 64px; height: 64px; object-fit: contain; cursor: pointer;
+            background: rgba(255, 255, 255, 0.7); border-radius: 6px;
+            border: 2px solid transparent;
+        }
+        .pictures img:hover { border-color: #0f7380; }
+        .product-info { max-width: 460px; }
+        .price { font-size: 24px; font-weight: 600; }
+    </style>
+
+    <p><a href="{{ url_for('products') }}">Products</a> ›
+       <a href="{{ url_for('product_category', slug=product.category.slug) }}">{{ product.category.name }}</a></p>
+
+    <div class="product-page" id="product-{{ product.id }}">
+        <div>
+            {% set pictures = product.images or [product.thumbnail] %}
+            <img class="main-picture" id="main-picture" src="{{ pictures[0] }}" alt="{{ product.title }}">
+            {% if pictures | length > 1 %}
+                {# Clicking a small picture shows it in the big one: a line
+                   of JavaScript that changes the big picture's src. #}
+                <div class="pictures">
+                {% for picture in pictures %}
+                    <img src="{{ picture }}" alt="Picture {{ loop.index }}" loading="lazy"
+                         onclick="document.getElementById('main-picture').src = this.src">
+                {% endfor %}
+                </div>
+            {% endif %}
+        </div>
+
+        <div class="product-info">
+            <h1>{{ product.title }}</h1>
+            {% if product.brand %}<p class="brand">by {{ product.brand }}</p>{% endif %}
+            <p class="price">£{{ product.price }}</p>
+            {% if product.rating is not none %}
+                <p><span class="stars">★ {{ "%.1f" | format(product.rating) }}</span> out of 5</p>
+            {% endif %}
+            <p>{{ product.description }}</p>
+            {% if product.stock > 0 %}
+                <p>In stock: {{ product.stock }}</p>
+                <p>{{ add_to_cart(product.id, "product") }}</p>
+            {% else %}
+                <p class="out-of-stock">Out of stock</p>
+            {% endif %}
+        </div>
+    </div>
+{% endblock %}

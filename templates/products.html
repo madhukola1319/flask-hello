@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_product_card.html" import product_card with context %}
+
+{% block title %}Products{% endblock %}
+
+{% block content %}
+    <h1>Products</h1>
+
+    {# The same kind of search box as on the Books page: /products?q=phone #}
+    <form method="get" action="{{ url_for('products') }}">
+        <input name="q" value="{{ q }}" placeholder="Search products, brands or topics" maxlength="100">
+        <button type="submit">Search</button>
+        {% if q %}<a href="{{ url_for('products') }}">Show all topics</a>{% endif %}
+    </form>
+
+    {% if q %}
+        <p>{{ found | length }} {{ "product" if found | length == 1 else "products" }}
+           matching "{{ q }}"</p>
+        <div class="product-grid">
+        {% for product in found %}
+            {{ product_card(product, q) }}
+        {% endfor %}
+        </div>
+    {% else %}
+        <p>Choose a topic to see its products (from the DummyJSON practice
+           API, saved in our database). Each picture is the topic's first product.</p>
+
+        <div class="topic-grid product-grid">
+        {# Each item is a pair: (topic, its number of products). #}
+        {% for category, product_count in topics %}
+            <a class="product-card topic" href="{{ url_for('product_category', slug=category.slug) }}">
+                <img src="{{ category.cover }}" alt="" loading="lazy">
+                <p class="topic-name"><strong>{{ category.name }}</strong></p>
+                <p>{{ product_count }} {{ "product" if product_count == 1 else "products" }}</p>
+            </a>
+        {% else %}
+            <p>No products saved yet. Run: <code>python -m flask --app hello load-products</code></p>
+        {% endfor %}
+        </div>
+    {% endif %}
+{% endblock %}
