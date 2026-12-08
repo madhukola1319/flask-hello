@@ -552,6 +552,18 @@ def make_admin(username):
     click.echo(f"{username} is now an admin.")
 
 
+# Run in the terminal:  python -m flask --app hello send-test-email you@example.com
+@app.cli.command("send-test-email")
+@click.argument("to")
+def send_test_email_command(to):
+    from emails import send_email
+    with app.test_request_context():
+        sent = send_email(to, "Test email from Flask Hello",
+                          "Hello!\n\nIf you can read this, the shop's emails work.\n")
+    click.echo("Sent! Check the inbox (and the Spam folder)." if sent
+               else "Not sent: see the message above.")
+
+
 # --- Shop: the cart -------------------------------------------------------------------
 
 MAX_QUANTITY = 10   # the most copies of one book per order
