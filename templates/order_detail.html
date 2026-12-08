@@ -17,13 +17,39 @@
     {# Highlight every step up to and including the current status.
        "reached" starts true and turns false just after the current step.
        (A namespace lets a value changed inside the loop be kept.) #}
-    {% set ns = namespace(reached=true) %}
+    {# An unpaid order hasn't reached any step yet. #}
+    {% set ns = namespace(reached=not order.is_awaiting_payment) %}
     <ol class="steps">
         {% for key, label in statuses %}
             <li class="{{ 'done' if ns.reached }}">{{ label }}</li>
             {% if key == order.status %}{% set ns.reached = false %}{% endif %}
         {% endfor %}
     </ol>
+
+    {% if order.is_awaiting_payment %}
+        <div class="demo-note">
+            <p><b>This order hasn't been paid yet.</b>
+               {% if payments_on %}Pay on Stripe's secure page (test mode: use
+               card 4242 4242 4242 4242), or cancel the order to put its books
+               back in your cart.{% endif %}</p>
+            {% if order.user_id == current_user.id %}
+                {% if payments_on %}
+                    <form method="post" action="{{ url_for('pay_order', order_id=order.id) }}" class="inline-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="primary-button">Pay now (£{{ order.total }})</button>
+                    </form>
+                {% endif %}
+                <form method="post" action="{{ url_for('cancel_order', order_id=order.id) }}" class="inline-form"
+                      onsubmit="return confirm('Cancel this order?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit">Cancel order</button>
+                </form>
+            {% endif %}
+        </div>
+    {% elif order.paid_at %}
+        <p>Paid by card on {{ order.paid_at.strftime("%d %b %Y, %H:%M") }}
+           (Stripe test mode: no real money).</p>
+    {% endif %}
 
     <table class="shop-table">
         <tr><th>Book</th><th>Price</th><th>Quantity</th><th>Subtotal</th></tr>

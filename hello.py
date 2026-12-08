@@ -5,6 +5,10 @@ from datetime import datetime, timezone
 from functools import wraps
 
 import click
+import stripe
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from alembic.util.exc import CommandError
 from dotenv import load_dotenv
 from flask import (Flask, render_template, redirect, url_for, request,
                    flash, abort)
@@ -15,11 +19,14 @@ from flask_wtf.csrf import CSRFProtect
 from markupsafe import Markup
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from models import (db, Member, User, Category, Book, Author, Quote,
                     CartItem, Order, OrderItem, ORDER_STATUSES,
-                    add_starting_members)
+                    AWAITING_PAYMENT, add_starting_members)
 from emails import send_order_placed, send_status_changed
+from payments import (payments_enabled, create_checkout_session,
+                      fetch_checkout_session, session_paid_for)
 from load_data import scrape_everything, save_everything
 
 # Read settings from the .env file (on your computer only) into os.environ.
@@ -30,6 +37,13 @@ app = Flask(__name__)
 # Show app.logger.info(...) messages (such as the printed emails) in the
 # terminal and in Render's logs. Normally only warnings are shown.
 app.logger.setLevel(logging.INFO)
+
+# On Render, visitors reach the app through Render's own secure (https)
+# front door, which passes requests on to gunicorn as plain http. ProxyFix
+# reads the notes Render adds ("X-Forwarded-Proto: https"), so full links
+# made with url_for(..., _external=True), as in emails and for Stripe,
+# start with https:// as they should.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 
 
 def required_setting(name):
@@ -103,11 +117,35 @@ def prepare_database():
     and upload the code straight afterwards.
     """
     with app.app_context():
-        upgrade()               # same as: flask db upgrade
+        if database_is_newer_than_code():
+            # The shared database already has a migration this code doesn't
+            # know (it was applied from your computer before uploading).
+            # Skip upgrading instead of crashing. This is safe while the
+            # new migration only ADDS things, as ours do.
+            app.logger.warning(
+                "The database is at a newer migration than this code knows. "
+                "Skipping 'db upgrade'; upload the new code to match.")
+        else:
+            upgrade()           # same as: flask db upgrade
         add_starting_members()
         # Close the connections used here, so the web server starts fresh.
         db.session.remove()
         db.engine.dispose()
+
+
+def database_is_newer_than_code():
+    """True if the database's migration (in its alembic_version table) is
+    one that isn't in this code's migrations folder."""
+    scripts = ScriptDirectory.from_config(migrate.get_config())
+    with db.engine.connect() as connection:
+        current = MigrationContext.configure(connection).get_current_revision()
+    if current is None:
+        return False            # an empty database: nothing applied yet
+    try:
+        scripts.get_revision(current)
+        return False            # we know this migration
+    except CommandError:
+        return True             # unknown: it must be newer than this code
 
 
 # --- Command to create a login -----------------------------------------------
@@ -668,18 +706,22 @@ def checkout():
         form = {"ship_name": "", "ship_address": "", "ship_postcode": "",
                 "email": current_user.email or ""}
         return render_template("checkout.html", items=items, total=total,
-                               form=form)
+                               form=form, payments_on=payments_enabled())
 
     form = {key: request.form.get(key, "").strip()
             for key in ("ship_name", "ship_address", "ship_postcode", "email")}
     error = check_checkout(form)
     if error:
         return render_template("checkout.html", items=items, total=total,
-                               form=form, error=error), 400
+                               form=form, error=error,
+                               payments_on=payments_enabled()), 400
 
     # Make the order. The total is worked out HERE, on the server, from
     # the prices in our database: never trust prices sent by a browser.
-    order = Order(user_id=current_user.id, total=total, **form)
+    # With card payments on, it waits for payment before it's "placed".
+    paying_by_card = payments_enabled()
+    order = Order(user_id=current_user.id, total=total, **form,
+                  status=AWAITING_PAYMENT if paying_by_card else "placed")
     for item in items:
         # Copy the title and price as they are right now.
         order.items.append(OrderItem(book=item.book, title=item.book.title,
@@ -693,6 +735,9 @@ def checkout():
     # together. If anything failed, none of it would be saved.
     db.session.commit()
 
+    if paying_by_card:
+        return start_card_payment(order)   # off to Stripe's payment page
+
     send_order_placed(order)
     flash(f"Thank you! Your order #{order.id} has been placed. "
           "A confirmation email is on its way.")
@@ -705,16 +750,116 @@ def my_orders():
     return render_template("orders.html", orders=current_user.orders)
 
 
+def own_order_or_404(order_id, admin_too=False):
+    """The order, if it belongs to the logged-in user (or, with
+    admin_too=True, if they're an admin). Otherwise "404 Not Found":
+    404 rather than 403, so strangers can't even tell the order exists."""
+    order = db.get_or_404(Order, order_id)
+    if order.user_id != current_user.id and not (admin_too and current_user.is_admin):
+        abort(404)
+    return order
+
+
 @app.route("/orders/<int:order_id>")
 @login_required
 def order_detail(order_id):
-    order = db.get_or_404(Order, order_id)
-    # People can only see their own orders (admins can see all).
-    # 404 rather than 403, so strangers can't even tell the order exists.
-    if order.user_id != current_user.id and not current_user.is_admin:
-        abort(404)
+    order = own_order_or_404(order_id, admin_too=True)
     return render_template("order_detail.html", order=order,
-                           statuses=ORDER_STATUSES)
+                           statuses=ORDER_STATUSES,
+                           payments_on=payments_enabled())
+
+
+# --- Shop: card payments (Stripe test mode) -------------------------------------
+
+def start_card_payment(order):
+    """Create a Stripe payment page for the order and send the browser there."""
+    # {CHECKOUT_SESSION_ID} is filled in by Stripe when it sends the
+    # customer back, so we know which payment to check.
+    success_url = (url_for("card_payment_done", order_id=order.id, _external=True)
+                   + "?session_id={CHECKOUT_SESSION_ID}")
+    cancel_url = url_for("order_detail", order_id=order.id, _external=True)
+    try:
+        session = create_checkout_session(order, success_url, cancel_url)
+    except stripe.StripeError as error:
+        app.logger.error("Stripe couldn't start payment for order #%s: %s",
+                         order.id, error)
+        flash("Sorry, the payment page couldn't be opened. Please try "
+              "again in a moment.")
+        return redirect(url_for("order_detail", order_id=order.id))
+
+    order.stripe_session_id = session.id
+    db.session.commit()
+    # 303 "See Other": go to this address with a normal GET.
+    return redirect(session.url, code=303)
+
+
+@app.route("/orders/<int:order_id>/pay", methods=["POST"])
+@login_required
+def pay_order(order_id):
+    """The "Pay now" button, for an order that wasn't paid yet."""
+    order = own_order_or_404(order_id)
+    if not order.is_awaiting_payment or not payments_enabled():
+        return redirect(url_for("order_detail", order_id=order.id))
+    return start_card_payment(order)
+
+
+@app.route("/orders/<int:order_id>/paid")
+@login_required
+def card_payment_done(order_id):
+    """Where Stripe sends the customer back after paying.
+
+    The address says which payment it was (?session_id=...), but anyone
+    could type that, so we ask Stripe ourselves whether THIS order was paid.
+    """
+    order = own_order_or_404(order_id)
+    session_id = request.args.get("session_id", "")
+    if order.is_awaiting_payment and session_id:
+        try:
+            session = fetch_checkout_session(session_id)
+        except stripe.StripeError as error:
+            app.logger.error("Couldn't check payment for order #%s: %s",
+                             order.id, error)
+            flash("We couldn't check your payment just now. Please refresh "
+                  "this page in a moment.")
+            return redirect(url_for("order_detail", order_id=order.id))
+
+        if session_paid_for(session, order):
+            order.status = "placed"
+            order.paid_at = datetime.now(timezone.utc)
+            order.stripe_session_id = session.id
+            db.session.commit()
+            send_order_placed(order)
+            flash(f"Thank you! Payment received and order #{order.id} "
+                  "placed. A confirmation email is on its way.")
+        else:
+            flash("The payment wasn't completed. You can try again with "
+                  "Pay now.")
+    return redirect(url_for("order_detail", order_id=order.id))
+
+
+@app.route("/orders/<int:order_id>/cancel", methods=["POST"])
+@login_required
+def cancel_order(order_id):
+    """Cancel an unpaid order: its books go back in the cart."""
+    order = own_order_or_404(order_id)
+    if not order.is_awaiting_payment:
+        flash("Only orders that haven't been paid can be cancelled.")
+        return redirect(url_for("order_detail", order_id=order.id))
+
+    for line in order.items:
+        if line.book is None:
+            continue                    # the book no longer exists
+        item = db.session.get(CartItem, (current_user.id, line.book_id))
+        if item is None:
+            db.session.add(CartItem(user_id=current_user.id,
+                                    book_id=line.book_id,
+                                    quantity=min(line.quantity, MAX_QUANTITY)))
+        else:
+            item.quantity = min(item.quantity + line.quantity, MAX_QUANTITY)
+    db.session.delete(order)
+    db.session.commit()
+    flash(f"Order #{order_id} was cancelled. Its books are back in your cart.")
+    return redirect(url_for("cart"))
 
 
 # --- Shop: admin --------------------------------------------------------------------
@@ -735,6 +880,10 @@ def admin_orders():
 @admin_required
 def change_order_status(order_id):
     order = db.get_or_404(Order, order_id)
+    if order.is_awaiting_payment:
+        flash(f"Order #{order.id} hasn't been paid yet, so its status "
+              "can't be changed.")
+        return back_to(url_for("admin_orders"))
     new_status = request.form.get("status", "")
     if new_status not in dict(ORDER_STATUSES):
         abort(400)

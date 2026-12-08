@@ -11,6 +11,7 @@
         <label for="status">Show:</label>
         <select id="status" name="status" onchange="this.form.submit()">
             <option value="">All orders</option>
+            <option value="awaiting_payment" {{ "selected" if chosen == "awaiting_payment" }}>Awaiting payment</option>
             {% for key, label in statuses %}
                 <option value="{{ key }}" {{ "selected" if key == chosen }}>{{ label }}</option>
             {% endfor %}
@@ -29,6 +30,9 @@
                     <td>£{{ order.total }}</td>
                     <td>{{ status_badge(order) }}</td>
                     <td>
+                        {% if order.is_awaiting_payment %}
+                            Not paid yet
+                        {% else %}
                         {# Changing the status emails the customer. #}
                         <form method="post" action="{{ url_for('change_order_status', order_id=order.id) }}" class="inline-form">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -40,6 +44,7 @@
                             </select>
                             <button type="submit">Update</button>
                         </form>
+                        {% endif %}
                     </td>
                 </tr>
             {% endfor %}

@@ -86,12 +86,17 @@ def order_lines(order):
 def send_order_placed(order):
     # _external=True gives the full address, https://..., for use in emails.
     link = url_for("order_detail", order_id=order.id, _external=True)
+    if order.paid_at:
+        payment = ("It was paid by card in Stripe TEST mode, so no real "
+                   "money was taken.")
+    else:
+        payment = "No payment was taken."
     send_email(
         order.email,
         f"Order #{order.id} placed",
         f"Hello {order.ship_name},\n\n"
-        f"Thank you for your order #{order.id}. This is a demo shop, so no\n"
-        f"payment was taken and nothing will really be sent.\n\n"
+        f"Thank you for your order #{order.id}. {payment}\n"
+        f"This is a demo shop, so nothing will really be sent.\n\n"
         f"{order_lines(order)}\n\n"
         f"Delivery to:\n  {order.ship_name}\n  {order.ship_address}\n"
         f"  {order.ship_postcode}\n\n"

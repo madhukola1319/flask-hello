@@ -259,6 +259,11 @@ ORDER_STATUSES = [
 ]
 STATUS_LABELS = dict(ORDER_STATUSES)   # {"placed": "Order placed", ...}
 
+# Before the four steps above: the order is saved but not paid yet
+# (the customer is on Stripe's payment page, or left it).
+AWAITING_PAYMENT = "awaiting_payment"
+STATUS_LABELS[AWAITING_PAYMENT] = "Awaiting payment"
+
 
 class Order(db.Model):
     __tablename__ = "orders"
@@ -280,6 +285,11 @@ class Order(db.Model):
     # Worked out on the server when the order is placed, then never changed.
     total = db.Column(db.Numeric(10, 2), nullable=False)
 
+    # Card payment (Stripe test mode). Both empty for orders that weren't
+    # paid by card (the no-payment demo, or not paid yet).
+    paid_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    stripe_session_id = db.Column(db.String(255), nullable=True)
+
     user = db.relationship("User", back_populates="orders")
     items = db.relationship("OrderItem", back_populates="order",
                             cascade="all, delete-orphan",
@@ -288,6 +298,10 @@ class Order(db.Model):
     @property
     def status_label(self):
         return STATUS_LABELS.get(self.status, self.status)
+
+    @property
+    def is_awaiting_payment(self):
+        return self.status == AWAITING_PAYMENT
 
     @property
     def item_count(self):
