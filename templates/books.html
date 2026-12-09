@@ -1,37 +1,9 @@
 {% extends "base.html" %}
-{% from "_cart_button.html" import add_to_cart with context %}
-{% from "_heart.html" import heart with context %}
-{% from "_reviews.html" import card_rating with context %}
+{% from "_book_card.html" import book_card with context %}
 
 {% block title %}Books{% endblock %}
 
 {% block content %}
-    {# CSS for this page: lays the topics out in a grid of cards. #}
-    <style>
-        .topic-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-            gap: 20px;
-        }
-        .topic {
-            text-align: center;
-            text-decoration: none;   /* no underline on the whole card */
-            color: inherit;
-            padding: 10px;
-            border-radius: 8px;
-        }
-        .topic:hover {
-            background: #eee;        /* light grey when the mouse is over it */
-        }
-        .topic img {
-            height: 160px;
-        }
-        .topic-name {
-            font-weight: bold;
-            color: #1a0dab;
-        }
-    </style>
-
     <h1>Books</h1>
 
     {# A search box. method="get" puts the words in the address:
@@ -47,29 +19,22 @@
         <p>{{ found | length }} {{ "book" if found | length == 1 else "books" }}
            with "{{ q }}" in the title</p>
 
-        <div class="topic-grid">
+        <div class="product-grid">
         {% for book in found %}
-            <div class="topic" id="book-{{ book.id }}">
-                <a href="{{ url_for('book_detail', book_id=book.id) }}"><img src="{{ book.image }}" alt="Cover of {{ book.title }}"></a>
-                <p><a class="book-title" href="{{ url_for('book_detail', book_id=book.id) }}">{{ book.title | highlight(q) }}</a><br>{{ card_rating(ratings.get(book.id)) }}</p>
-                <p><strong>£{{ book.price }}</strong>
-                   {{ heart("book", book.id, book.id in fav_ids) }}</p>
-                <p>{{ add_to_cart(book.id) }}</p>
-                {# book.category follows the link to the book's topic. #}
-                <p><a href="{{ url_for('book_category', slug=book.category.slug) }}">{{ book.category.name }}</a></p>
-            </div>
+            {{ book_card(book, fav_ids, ratings, q, show_topic=true) }}
         {% endfor %}
         </div>
     {% else %}
         <p>Choose a topic to see its books (from books.toscrape.com, saved
            in our database). Each picture is the cover of the topic's first book.</p>
 
-        <div class="topic-grid">
+        {# The same cards as the Products topics (CSS in base.html). #}
+        <div class="product-grid">
         {# Each item is a pair: (category, its number of books). #}
         {% for category, book_count in topics %}
             {# The whole card is one link, so clicking the picture works too. #}
-            <a class="topic" href="{{ url_for('book_category', slug=category.slug) }}">
-                <img src="{{ category.cover }}" alt="">
+            <a class="product-card topic" href="{{ url_for('book_category', slug=category.slug) }}">
+                <img src="{{ category.cover }}" alt="" loading="lazy">
                 <p class="topic-name">{{ category.name }}</p>
                 <p>{{ book_count }} {{ "book" if book_count == 1 else "books" }}</p>
             </a>

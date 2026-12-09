@@ -101,7 +101,17 @@
         .product-card {
             text-align: center; padding: 10px; border-radius: 10px;
             background: rgba(255, 255, 255, 0.6);
+            /* A column: picture, title, then the bottom part. */
+            display: flex; flex-direction: column;
         }
+        .product-card > a:first-child { display: block; }
+        /* Topic cards are one big link: no underline, a highlight on hover. */
+        a.product-card { color: inherit; text-decoration: none; }
+        a.product-card:hover { background: rgba(255, 255, 255, 0.9); }
+        .topic-name { font-weight: 600; color: #1a0dab; }
+        /* margin-top: auto takes all the spare space above it, so the
+           price and button always sit at the bottom of the card. */
+        .card-bottom { margin-top: auto; }
         .product-card img { height: 150px; max-width: 100%; object-fit: contain; }
         .product-card a.title { color: #1a0dab; font-weight: 600; text-decoration: none; }
         .product-card a.title:hover { text-decoration: underline; }

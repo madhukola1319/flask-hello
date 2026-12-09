@@ -1,0 +1,31 @@
+{# One book as a card, styled like the product cards: cover, title,
+   review stars, price, ♥ and Add to cart. Use it in a page with:
+       {% from "_book_card.html" import book_card with context %}
+       {{ book_card(book, fav_ids, ratings) }}
+   fav_ids: the ids of the user's favourite books (for a full ♥).
+   ratings: review summaries, {book_id: (average, count)}.
+   q (optional): a search word to highlight in the title.
+   show_topic: also link to the book's topic (for search and favourites). #}
+
+{% from "_cart_button.html" import add_to_cart with context %}
+{% from "_heart.html" import heart with context %}
+{% from "_reviews.html" import card_rating with context %}
+
+{% macro book_card(book, fav_ids, ratings={}, q="", show_topic=false) %}
+    {% set link = url_for('book_detail', book_id=book.id) %}
+    <div class="product-card" id="book-{{ book.id }}">
+        <a href="{{ link }}"><img src="{{ book.image }}" alt="Cover of {{ book.title }}" loading="lazy"></a>
+        <p><a class="title" href="{{ link }}">{{ book.title | highlight(q) }}</a><br>
+           {{ card_rating(ratings.get(book.id)) }}</p>
+        {# card-bottom is pushed to the foot of the card, so the prices and
+           buttons line up across a row whatever the title's length. #}
+        <div class="card-bottom">
+            <p><strong>£{{ book.price }}</strong>
+               {{ heart("book", book.id, book.id in fav_ids) }}</p>
+            <p>{{ add_to_cart(book.id) }}</p>
+            {% if show_topic %}
+                <p><a href="{{ url_for('book_category', slug=book.category.slug) }}">{{ book.category.name }}</a></p>
+            {% endif %}
+        </div>
+    </div>
+{% endmacro %}
