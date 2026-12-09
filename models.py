@@ -437,6 +437,9 @@ class ItemVideos(db.Model):
     # An empty list means "searched, nothing found" (don't search again yet).
     videos = db.Column(db.JSON, nullable=False)
     fetched_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    # The search words used, e.g. '"Paris" book review'. If the app later
+    # searches differently, saved results with other words are refreshed.
+    search = db.Column(db.String(300), nullable=True)
 
 
 # The order statuses, in order. The first item is what the database

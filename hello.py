@@ -26,7 +26,8 @@ from models import (db, Member, User, Category, Book,
                     Order, OrderItem, Review, ItemVideos, ORDER_STATUSES,
                     AWAITING_PAYMENT, add_starting_members)
 from products import fetch_products, save_products
-from youtube import youtube_enabled, search_videos, YouTubeError
+from youtube import (youtube_enabled, search_videos, pick_videos, main_title,
+                     YouTubeError)
 from emails import send_order_placed, send_status_changed
 from payments import (payments_enabled, create_checkout_session,
                       fetch_checkout_session, session_paid_for)
@@ -553,22 +554,25 @@ def product_category(slug):
 @app.route("/product/<int:product_id>")
 def product_detail(product_id):
     product = db.get_or_404(Product, product_id)
-    # Add the brand to the search unless the title already has it
-    # ("Apple AirPods review", not "Apple Apple AirPods review").
-    words = product.title
-    if product.brand and product.brand.lower() not in words.lower():
-        words = f"{product.brand} {words}"
+    # The title in quotes (YouTube prefers videos with those exact words),
+    # with the brand in front unless the title already has it:
+    #   Apple "iPhone 9" review      but      "Apple AirPods" review
+    query = f'"{main_title(product.title)}" review'
+    if product.brand and product.brand.lower() not in product.title.lower():
+        query = f"{product.brand} {query}"
     return render_template("product.html", product=product,
-                           videos=videos_for("product", product.id, f"{words} review"),
+                           videos=videos_for("product", product.id, query, product.title),
                            **review_details("product", product.id))
 
 
 @app.route("/book/<int:book_id>")
 def book_detail(book_id):
     book = db.get_or_404(Book, book_id)
+    # e.g. "The Great Railway Bazaar" book review
+    query = f'"{main_title(book.title)}" book review'
     return render_template("book.html", book=book,
                            fav_ids=favourite_ids("books"),
-                           videos=videos_for("book", book.id, f"{book.title} book review"),
+                           videos=videos_for("book", book.id, query, book.title),
                            **review_details("book", book.id))
 
 
@@ -577,38 +581,45 @@ def book_detail(book_id):
 VIDEOS_KEPT_FOR = timedelta(days=30)   # YouTube's rule for saved API data
 
 
-def videos_for(kind, item_id, query):
+def videos_for(kind, item_id, query, title):
     """The YouTube videos to show on a book's or product's page.
 
     The first visitor's page asks YouTube (100 units of the daily quota)
-    and saves the answer; everyone after that gets the saved copy, until
-    it's 30 days old. Without YOUTUBE_API_KEY, or if YouTube fails, the
-    page just shows no videos: they're a nice extra, never a reason for
-    the page to break.
+    for 10 results, keeps up to 6 whose titles contain the item's title
+    (pick_videos), and saves them; everyone after that gets the saved
+    copy, until it's 30 days old or the search words change. Without
+    YOUTUBE_API_KEY, or if YouTube fails, the page just shows no videos:
+    they're a nice extra, never a reason for the page to break.
     """
     column = ItemVideos.book_id if kind == "book" else ItemVideos.product_id
     saved = ItemVideos.query.filter(column == item_id).first()
     now = datetime.now(timezone.utc)
+    still_fresh = False
     if saved is not None:
         fetched_at = saved.fetched_at
         if fetched_at.tzinfo is None:         # SQLite forgets the time zone
             fetched_at = fetched_at.replace(tzinfo=timezone.utc)
-        if now - fetched_at < VIDEOS_KEPT_FOR:
-            return saved.videos               # fresh enough: no API call
+        still_fresh = now - fetched_at < VIDEOS_KEPT_FOR
+        if still_fresh and saved.search == query:
+            return saved.videos               # fresh and same search: no API call
 
+    # Saved videos under 30 days old may still be shown if a new search
+    # can't be made (no key, or YouTube failing).
+    fallback = saved.videos if still_fresh else []
     if not youtube_enabled():
-        return []
+        return fallback
     try:
-        videos = search_videos(query)
+        videos = pick_videos(search_videos(query), title)
     except YouTubeError as error:
         app.logger.warning("No YouTube videos for %s %s: %s", kind, item_id, error)
-        return []                             # (old ones are past 30 days)
+        return fallback
 
     if saved is None:
         saved = ItemVideos(**{f"{kind}_id": item_id})
         db.session.add(saved)
     saved.videos = videos                     # [] is saved too: "none found"
     saved.fetched_at = now
+    saved.search = query
     try:
         db.session.commit()
     except IntegrityError:

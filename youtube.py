@@ -33,7 +33,31 @@ def youtube_enabled():
     return bool(os.environ.get("YOUTUBE_API_KEY", "").strip())
 
 
-def search_videos(query, how_many=3):
+def main_title(title):
+    """The main part of a long title, for searching and matching:
+        "Vagabonding: An Uncommon Guide to ..."  ->  "Vagabonding"
+        "A Year in Provence (Provence #1)"         ->  "A Year in Provence"
+    Videos rarely repeat subtitles or series numbers."""
+    return re.split(r"[:(]", title, maxsplit=1)[0].strip() or title
+
+
+def simple(text):
+    """Lower case letters and digits only, single spaces: for comparing
+    titles. "The Great Railway-Bazaar!" -> "the great railway bazaar" """
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text.lower()).split())
+
+
+def pick_videos(videos, title, keep=6, fallback=3):
+    """Keep only the videos whose own title contains the item's main
+    title (so a search for "A Summer In Europe" doesn't show packing vlogs),
+    up to `keep` of them, in YouTube's order. If none match, YouTube's top
+    `fallback` are used instead, so the page still gets something."""
+    wanted = simple(main_title(title))
+    matching = [v for v in videos if wanted and wanted in simple(v["title"])]
+    return matching[:keep] if matching else videos[:fallback]
+
+
+def search_videos(query, how_many=10):
     """Search YouTube and return up to how_many videos as dictionaries:
         {"id": "dQw4w9WgXcQ", "title": "...", "channel": "...",
          "thumbnail": "https://i.ytimg.com/..."}
@@ -42,7 +66,12 @@ def search_videos(query, how_many=3):
         "part": "snippet",            # titles, channel names, pictures
         "q": query,
         "type": "video",              # no channels or playlists
+        # Up to 50 for the same 100 units; we ask for 10 and keep the
+        # best matches (pick_videos).
         "maxResults": how_many,
+        # YouTube's own ranking. (Most viewed first was tried: popular
+        # but unrelated videos won.)
+        "order": "relevance",
         "videoEmbeddable": "true",    # only videos allowed on other sites
         "safeSearch": "strict",
         "relevanceLanguage": "en",
