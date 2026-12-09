@@ -1,0 +1,48 @@
+{# The "Videos" part of a book or product page.
+       {% from "_videos.html" import videos_section %}
+       {{ videos_section(videos) }}
+   Each video first shows only its picture with a ▶ button. The YouTube
+   player loads when it's clicked: three players at once would make the
+   page slow. youtube-nocookie.com is YouTube's privacy-friendly address:
+   no tracking cookies until the video is played. #}
+
+{% macro videos_section(videos) %}
+    {% if videos %}
+        <section id="videos" class="videos">
+            <h2>Videos</h2>
+            <p class="brand">Found on YouTube. They're chosen by YouTube's search,
+               not by us.</p>
+            <div class="video-grid">
+            {% for video in videos %}
+                <div class="video">
+                    {# data-video-id: read by the script below when clicked. #}
+                    <button type="button" class="video-play" data-video-id="{{ video.id }}"
+                            title="Play: {{ video.title }}">
+                        <img src="{{ video.thumbnail }}" alt="" loading="lazy">
+                        <span class="play-icon">▶</span>
+                    </button>
+                    <p class="video-title">
+                        <a href="https://www.youtube.com/watch?v={{ video.id }}" target="_blank" rel="noopener">{{ video.title }}</a><br>
+                        <span class="brand">{{ video.channel }}</span>
+                    </p>
+                </div>
+            {% endfor %}
+            </div>
+        </section>
+        <script>
+            // Swap the clicked picture for the real YouTube player.
+            document.querySelectorAll(".video-play").forEach((button) => {
+                button.addEventListener("click", () => {
+                    const player = document.createElement("iframe");
+                    player.src = "https://www.youtube-nocookie.com/embed/"
+                        + button.dataset.videoId + "?autoplay=1&rel=0";
+                    player.title = button.title;
+                    player.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+                    player.allowFullscreen = true;
+                    player.className = "video-player";
+                    button.replaceWith(player);
+                });
+            });
+        </script>
+    {% endif %}
+{% endmacro %}

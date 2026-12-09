@@ -2,6 +2,7 @@
 {% from "_cart_button.html" import add_to_cart with context %}
 {% from "_heart.html" import heart with context %}
 {% from "_reviews.html" import reviews_section with context %}
+{% from "_videos.html" import videos_section %}
 
 {% block title %}{{ book.title }}{% endblock %}
 
@@ -27,6 +28,8 @@
             <p>{{ add_to_cart(book.id) }}</p>
         </div>
     </div>
+
+    {{ videos_section(videos) }}
 
     {{ reviews_section() }}
 {% endblock %}

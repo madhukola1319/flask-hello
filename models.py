@@ -413,6 +413,32 @@ class Review(db.Model):
         return f"<Review {self.rating} by user {self.user_id}>"
 
 
+# --- YouTube videos -----------------------------------------------------------------
+# The result of ONE YouTube search for a book or product, saved so the
+# next visitors don't use up the daily quota. One row per item; the
+# videos themselves are a JSON list. YouTube's rules say saved data must
+# be refreshed within 30 days, so hello.py searches again after that.
+
+class ItemVideos(db.Model):
+    __tablename__ = "item_videos"
+    __table_args__ = (
+        db.CheckConstraint("(book_id IS NULL) <> (product_id IS NULL)",
+                           name="item_videos_one_item_check"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    # unique=True: at most one saved search per book, and per product.
+    book_id = db.Column(db.Integer, db.ForeignKey("books.id", ondelete="CASCADE"),
+                        nullable=True, unique=True)
+    product_id = db.Column(db.Integer,
+                           db.ForeignKey("products.id", ondelete="CASCADE"),
+                           nullable=True, unique=True)
+    # [{"id": "dQw4w9WgXcQ", "title": ..., "channel": ..., "thumbnail": ...}]
+    # An empty list means "searched, nothing found" (don't search again yet).
+    videos = db.Column(db.JSON, nullable=False)
+    fetched_at = db.Column(db.DateTime(timezone=True), nullable=False)
+
+
 # The order statuses, in order. The first item is what the database
 # stores; the second is what people see.
 ORDER_STATUSES = [
