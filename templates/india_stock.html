@@ -35,6 +35,13 @@
                  <span class="stat-value">{{ data.low52 | money(price_currency, true) }} – {{ data.high52 | money(price_currency, true) }}</span></div>
         </div>
 
+        {% if data.worked_out %}
+            {% set what = data.worked_out | join(" and ") %}
+            <p class="brand">{{ what[:1] | upper }}{{ what[1:] }}
+               worked out here from the share price and the latest yearly
+               results, as Yahoo didn't send {{ "it" if data.worked_out | length == 1 else "them" }}.</p>
+        {% endif %}
+
         {% set years = data.years %}
         {% if results_currency != price_currency %}
             <p class="brand">This company reports its results in {{ results_currency }},

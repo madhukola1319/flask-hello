@@ -13,8 +13,11 @@
 # yfinance brings pandas with it (about 80 MB of memory), so it's imported
 # only when an India stocks page is first opened, not when the app starts.
 
+import logging
 import math
 import re
+
+log = logging.getLogger(__name__)
 
 SYMBOL_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9&\-]{0,19}\.(NS|BO)$")   # TCS.NS, M&M.NS
 EXCHANGES = {"NS": "NSE", "BO": "BSE"}
@@ -138,43 +141,89 @@ def weekly_prices(history):
     return points
 
 
+def fetch(what, symbol, get, empty, failed):
+    """One part of Yahoo's answer (details, a table, prices). If that part
+    fails, note it in the log (and in "failed") and carry on with "empty":
+    the page shows what the other parts gave. A rate limit stops
+    everything, though."""
+    try:
+        value = get()
+        return empty if value is None else value
+    except Exception as problem:
+        if "RateLimit" in type(problem).__name__:
+            raise IndiaError(explain(problem)) from problem
+        log.warning("Yahoo %s for %s failed: %r", what, symbol, problem)
+        failed.append(problem)
+        return empty
+
+
 def company_financials(symbol):
     """Everything the India stock page shows, for one symbol (RELIANCE.NS).
-    None if Yahoo doesn't know the symbol."""
+    None if Yahoo doesn't know the symbol.
+
+    The page is made from three of Yahoo's services, asked separately:
+    the company's details (name, sector, market value, P/E...), its yearly
+    results, and a year of prices. From cloud servers the details often
+    come back empty (Yahoo wants a cookie first, which can fail there), so
+    the price service fills in the name, price and 52-week range, and the
+    market value and P/E are worked out from the results."""
+    import pandas as pd
     import yfinance as yf
-    try:
-        ticker = yf.Ticker(symbol)
-        info = ticker.info or {}
-        name = info.get("longName") or info.get("shortName")
-        if not name:
-            return None                 # Yahoo answers {} for unknown symbols
-        income = ticker.income_stmt
-        balance = ticker.balance_sheet
-        history = ticker.history(period="1y", interval="1d", auto_adjust=False)
-    except Exception as problem:
-        raise IndiaError(explain(problem)) from problem
+
+    ticker = yf.Ticker(symbol)
+    empty_table = pd.DataFrame()
+    failed = []
+    info = fetch("details", symbol, lambda: ticker.info, {}, failed) or {}
+    history = fetch("prices", symbol, lambda: ticker.history(
+        period="1y", interval="1d", auto_adjust=False), empty_table, failed)
+    meta = fetch("price details", symbol, lambda: ticker.history_metadata, {}, failed) or {}
+    name = (info.get("longName") or info.get("shortName")
+            or meta.get("longName") or meta.get("shortName"))
+    if not name and history.empty:
+        if len(failed) == 3:            # every part failed: Yahoo is down
+            raise IndiaError(explain(failed[-1]))
+        return None                     # Yahoo has nothing for this symbol
+    name = name or symbol.rsplit(".", 1)[0]
+    income = fetch("income statement", symbol, lambda: ticker.income_stmt, empty_table, failed)
+    balance = fetch("balance sheet", symbol, lambda: ticker.balance_sheet, empty_table, failed)
 
     prices = weekly_prices(history)
+    years = yearly_figures(income, balance)
     website = info.get("website") or ""
-    currency = info.get("currency") or "INR"
+    currency = info.get("currency") or meta.get("currency") or "INR"
+    results_currency = info.get("financialCurrency") or currency
+    # The last closing price, so the number matches the end of the chart.
+    price = (prices[-1]["close"] if prices else
+             number(info.get("currentPrice") or meta.get("regularMarketPrice")))
+
+    market_cap = number(info.get("marketCap"))
+    pe = number(info.get("trailingPE"))
+    latest = years[-1] if years else {}
+    worked_out = []
+    if results_currency == currency and price:
+        if market_cap is None and latest.get("shares"):
+            market_cap = price * latest["shares"]
+            worked_out.append("market value")
+        if pe is None and latest.get("eps") and latest["eps"] > 0:
+            pe = price / latest["eps"]
+            worked_out.append("P/E")
     return {
         "name": name,
         "exchange": exchange_of(symbol),
-        "currency": currency,                                # the share price's
-        "financial_currency": info.get("financialCurrency") or currency,  # the results'
+        "currency": currency,                    # the share price's
+        "financial_currency": results_currency,  # the results' (Infosys: USD)
         "sector": info.get("sector"),
         "industry": info.get("industry"),
         "website": website if website.startswith(("https://", "http://")) else None,
         "summary": (info.get("longBusinessSummary") or "")[:2000],
-        # The last closing price, so the number matches the end of the chart.
-        "price": prices[-1]["close"] if prices
-                 else number(info.get("currentPrice") or info.get("regularMarketPrice")),
+        "price": price,
         "price_date": prices[-1]["date"] if prices else None,
-        "market_cap": number(info.get("marketCap")),
-        "pe": number(info.get("trailingPE")),
+        "market_cap": market_cap,
+        "pe": pe,
         "dividend_yield": number(info.get("dividendYield")),  # already a % (1.49)
-        "high52": number(info.get("fiftyTwoWeekHigh")),
-        "low52": number(info.get("fiftyTwoWeekLow")),
-        "years": yearly_figures(income, balance),
+        "high52": number(info.get("fiftyTwoWeekHigh") or meta.get("fiftyTwoWeekHigh")),
+        "low52": number(info.get("fiftyTwoWeekLow") or meta.get("fiftyTwoWeekLow")),
+        "worked_out": worked_out,       # figures we calculated, not Yahoo
+        "years": years,
         "prices": prices,
     }
