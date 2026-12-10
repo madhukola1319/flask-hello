@@ -1,0 +1,52 @@
+{# A line chart of a share price over time, drawn as SVG (like _bar_chart.html).
+       {% from "_line_chart.html" import line_chart %}
+       {{ line_chart("Share price, last 12 months", points, "INR") }}
+   points: [{"date": "2026-12-04", "close": 2670.1}, ...], oldest first.
+   One line, so no legend: the title says what it is. The latest price is
+   written at the end of the line. Hovering anywhere over the chart snaps
+   to the nearest week and shows its date and price; the table under the
+   chart has every number. #}
+
+{% macro line_chart(title, points, currency="INR") %}
+    {% set W, H = 480, 210 %}
+    {% set left, right, top, bottom = 8, 8, 30, 176 %}
+    {% if points | length >= 2 %}
+        {% set closes = points | map(attribute="close") | list %}
+        {% set high, low = closes | max, closes | min %}
+        {# A little room above and below the line. #}
+        {% set pad = ((high - low) or high or 1) * 0.08 %}
+        {% set high, low = high + pad, [low - pad, 0] | max %}
+        {% set span = high - low %}
+        {% set step = (W - left - right) / (points | length - 1) %}
+        {% set line %}{% for point in points %}{{ "M" if loop.first else " L" }}{{ (left + step * loop.index0) | round(1) }},{{ (top + (high - point.close) / span * (bottom - top)) | round(1) }}{% endfor %}{% endset %}
+        {% set last = points[-1] %}
+        {% set last_x = (left + step * (points | length - 1)) | round(1) %}
+        {% set last_y = (top + (high - last.close) / span * (bottom - top)) | round(1) %}
+        <figure class="chart">
+            <figcaption>{{ title }}</figcaption>
+            <svg viewBox="0 0 {{ W }} {{ H }}" role="img"
+                 aria-label="{{ title }}, in the table below">
+                <line x1="{{ left }}" x2="{{ W - right }}" y1="{{ bottom }}" y2="{{ bottom }}" class="chart-zero"></line>
+                {# A faint wash under the line, then the line itself. #}
+                <path d="{{ line }} L{{ last_x }},{{ bottom }} L{{ left }},{{ bottom }} Z" class="line-area"></path>
+                <path d="{{ line }}" class="line-path"></path>
+                <circle cx="{{ last_x }}" cy="{{ last_y }}" r="4" class="line-dot"></circle>
+                <text x="{{ last_x }}" y="{{ [last_y - 10, 14] | max }}" class="chart-value at-end">{{ last.close | money(currency, true) }}</text>
+                {# One invisible strip per week: hovering it shows a line
+                   down the chart, a dot on the price, and the price. #}
+                {% for point in points %}
+                    {% set x = (left + step * loop.index0) | round(1) %}
+                    {% set y = (top + (high - point.close) / span * (bottom - top)) | round(1) %}
+                    <g class="line-point">
+                        <title>{{ point.date }}: {{ point.close | money(currency, true) }}</title>
+                        <rect x="{{ (x - step / 2) | round(1) }}" y="{{ top - 20 }}" width="{{ step | round(1) }}" height="{{ bottom - top + 20 }}" class="chart-hit"></rect>
+                        <line x1="{{ x }}" x2="{{ x }}" y1="{{ top - 10 }}" y2="{{ bottom }}" class="line-cross"></line>
+                        <circle cx="{{ x }}" cy="{{ y }}" r="4" class="line-dot"></circle>
+                    </g>
+                {% endfor %}
+                <text x="{{ left }}" y="{{ H - 12 }}" class="chart-year at-start">{{ points[0].date }}</text>
+                <text x="{{ W - right }}" y="{{ H - 12 }}" class="chart-year at-end">{{ last.date }}</text>
+            </svg>
+        </figure>
+    {% endif %}
+{% endmacro %}

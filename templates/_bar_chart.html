@@ -1,14 +1,15 @@
 {# A small bar chart of one figure over the years, drawn as SVG (shapes
    the browser draws; no chart library needed).
        {% from "_bar_chart.html" import bar_chart %}
-       {{ bar_chart("Revenue", years, "revenue") }}
+       {{ bar_chart("Revenue", years, "revenue") }}             (US dollars)
+       {{ bar_chart("Revenue", years, "revenue", "INR") }}      (rupees)
    years: [{"end": "2025-09-27", "revenue": 416161000000, ...}, ...]
    One figure per chart (never two scales in one chart). Bars grow from a
    zero line, so a loss goes below it. Only the latest bar has its value
    written on it; hovering any bar shows its value, and the table under
    the charts has every number. #}
 
-{% macro bar_chart(title, years, key) %}
+{% macro bar_chart(title, years, key, currency="USD") %}
     {% set W, H = 480, 210 %}
     {% set left, right, top, bottom = 8, 8, 26, 176 %}
     {% set values = years | map(attribute=key) | list %}
@@ -36,7 +37,7 @@
                         {% set h = (zero_y - y) | abs %}
                         {% set r = [4, h] | min %}
                         <g class="chart-bar">
-                            <title>{{ label }} (year to {{ year.end }}): {{ value | usd }}</title>
+                            <title>{{ label }} (year to {{ year.end }}): {{ value | money(currency) }}</title>
                             {# Rounded at the data end only; flat on the zero line. #}
                             {% if value >= 0 %}
                                 <path d="M{{ x }},{{ zero_y }} V{{ y + r }} Q{{ x }},{{ y }} {{ x + r }},{{ y }} H{{ x + bar_w - r }} Q{{ x + bar_w }},{{ y }} {{ x + bar_w }},{{ y + r }} V{{ zero_y }} Z"></path>
@@ -47,7 +48,7 @@
                             <rect x="{{ left + slot * loop.index0 }}" y="{{ top - 20 }}" width="{{ slot }}" height="{{ bottom - top + 20 }}" class="chart-hit"></rect>
                         </g>
                         {% if loop.last %}
-                            <text x="{{ x + bar_w / 2 }}" y="{{ y - 7 if value >= 0 else y + 15 }}" class="chart-value">{{ value | usd }}</text>
+                            <text x="{{ x + bar_w / 2 }}" y="{{ y - 7 if value >= 0 else y + 15 }}" class="chart-value">{{ value | money(currency) }}</text>
                         {% endif %}
                     {% endif %}
                     <text x="{{ left + slot * loop.index0 + slot / 2 }}" y="{{ H - 12 }}" class="chart-year">{{ label }}</text>

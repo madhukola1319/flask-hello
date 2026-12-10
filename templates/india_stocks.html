@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}India stocks{% endblock %}
+
+{% block content %}
+    {% set market = "india" %}{% include "_market_tabs.html" %}
+    <h1>India stocks</h1>
+    <p>Share prices and yearly results for companies listed on India's
+       NSE and BSE stock exchanges, from
+       <a href="https://finance.yahoo.com/" target="_blank" rel="noopener">Yahoo Finance</a>.
+       For learning only, not investment advice.</p>
+
+    {# /india-stocks?q=tata  A symbol (TCS) opens the company straight away. #}
+    <form method="get" action="{{ url_for('india_stocks') }}">
+        <input name="q" value="{{ q }}" placeholder="Symbol or company, e.g. TCS or Tata" maxlength="100" autofocus>
+        <button type="submit">Search</button>
+    </form>
+
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+    {% if q and not error %}
+        <p>{{ found | length }} {{ "company" if found | length == 1 else "companies" }} matching "{{ q }}"</p>
+        {% if found %}
+            <table class="shop-table">
+                <tr><th>Symbol</th><th>Company</th><th>Exchange</th></tr>
+                {% for company in found %}
+                    <tr><td><a href="{{ url_for('india_stock_detail', symbol=company.symbol) }}"><strong>{{ company.symbol }}</strong></a></td>
+                        <td>{{ company.name }}</td><td>{{ company.exchange }}</td></tr>
+                {% endfor %}
+            </table>
+        {% endif %}
+    {% endif %}
+
+    <h2>Popular</h2>
+    <p class="ticker-list">
+        {% for symbol in popular %}
+            <a class="cart-button" href="{{ url_for('india_stock_detail', symbol=symbol) }}">{{ symbol.rsplit(".", 1)[0] }}</a>
+        {% endfor %}
+    </p>
+
+    {% if recent %}
+        <h2>Recently viewed</h2>
+        <p class="ticker-list">
+            {% for stock in recent %}
+                <a href="{{ url_for('india_stock_detail', symbol=stock.symbol) }}"><strong>{{ stock.symbol }}</strong> {{ stock.name }}</a>{{ " · " if not loop.last }}
+            {% endfor %}
+        </p>
+    {% endif %}
+{% endblock %}

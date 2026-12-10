@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% from "_bar_chart.html" import bar_chart %}
+{% from "_line_chart.html" import line_chart %}
+
+{% block title %}{{ stock.symbol if stock else symbol }} · India stocks{% endblock %}
+
+{% block content %}
+    <p><a href="{{ url_for('india_stocks') }}">India stocks</a> › {{ stock.symbol if stock else symbol }}</p>
+
+    {% if not stock %}
+        <h1>{{ symbol }}</h1>
+        <p class="error">Sorry, this company's figures couldn't be loaded: {{ error }}.</p>
+    {% else %}
+        {% set price_currency = data.currency %}
+        {% set results_currency = data.financial_currency %}
+        <h1>{{ stock.name }}</h1>
+        <p><span class="status status-placed">{{ stock.symbol }}</span>
+           {{ stock.exchange }}
+           {% if data.sector %} · {{ data.sector }}{% endif %}
+           {% if data.industry %} · {{ data.industry }}{% endif %}
+           {% if data.website %} · <a href="{{ data.website }}" target="_blank" rel="noopener">Website</a>{% endif %}
+           · <a href="https://finance.yahoo.com/quote/{{ stock.symbol }}" target="_blank" rel="noopener">Yahoo Finance</a></p>
+
+        {# Headline numbers: the share price and what the market makes of it. #}
+        <div class="stat-row">
+            <div class="stat"><span class="stat-label">Share price{{ " (" ~ data.price_date ~ ")" if data.price_date }}</span>
+                 <span class="stat-value">{{ data.price | money(price_currency, true) }}</span></div>
+            <div class="stat"><span class="stat-label">Market value</span>
+                 <span class="stat-value">{{ data.market_cap | money(price_currency) }}</span></div>
+            <div class="stat"><span class="stat-label">Price / earnings (P/E)</span>
+                 <span class="stat-value">{{ "%.1f" | format(data.pe) if data.pe is not none else "–" }}</span></div>
+            <div class="stat"><span class="stat-label">Dividend yield</span>
+                 <span class="stat-value">{{ "%.2f%%" | format(data.dividend_yield) if data.dividend_yield is not none else "–" }}</span></div>
+            <div class="stat"><span class="stat-label">52-week low – high</span>
+                 <span class="stat-value">{{ data.low52 | money(price_currency, true) }} – {{ data.high52 | money(price_currency, true) }}</span></div>
+        </div>
+
+        {% set years = data.years %}
+        {% if results_currency != price_currency %}
+            <p class="brand">This company reports its results in {{ results_currency }},
+               so the yearly figures below are in {{ results_currency }}; the share
+               price is in {{ price_currency }}.</p>
+        {% endif %}
+
+        <div class="chart-row">
+            {{ line_chart("Share price, last 12 months (weekly close)", data.prices, price_currency) }}
+            {% if years %}
+                {{ bar_chart("Revenue", years, "revenue", results_currency) }}
+                {{ bar_chart("Net income", years, "net_income", results_currency) }}
+            {% endif %}
+        </div>
+
+        {% if not years %}
+            <p>Yahoo Finance has no yearly results for this company.</p>
+        {% else %}
+            {# Every number, for reading exactly (and for screen readers). #}
+            <table class="shop-table numbers">
+                <tr><th>Financial year ending</th>
+                    {% for year in years %}<th>{{ year.end }}</th>{% endfor %}</tr>
+                {% for key, label in [("revenue", "Revenue"), ("operating_income", "Operating income"),
+                                      ("net_income", "Net income")] %}
+                    <tr><td>{{ label }}</td>{% for year in years %}<td>{{ year[key] | money(results_currency) }}</td>{% endfor %}</tr>
+                {% endfor %}
+                <tr><td>Net margin</td>
+                    {% for year in years %}<td>{{ "%.1f%%" | format(100 * year.net_income / year.revenue) if year.revenue and year.net_income is not none else "–" }}</td>{% endfor %}</tr>
+                <tr><td>Revenue growth</td>
+                    {% for year in years %}<td>{% if not loop.first and year.revenue and years[loop.index0 - 1].revenue %}{{ "%+.1f%%" | format(100 * (year.revenue / years[loop.index0 - 1].revenue - 1)) }}{% else %}–{% endif %}</td>{% endfor %}</tr>
+                <tr><td>Earnings per share{{ "*" if years | selectattr("eps_worked_out") | list }}</td>
+                    {% for year in years %}<td>{{ year.eps | money(results_currency, true) }}</td>{% endfor %}</tr>
+                {% for key, label in [("assets", "Total assets"), ("liabilities", "Total liabilities"),
+                                      ("equity", "Shareholders' equity"), ("cash", "Cash")] %}
+                    <tr><td>{{ label }}</td>{% for year in years %}<td>{{ year[key] | money(results_currency) }}</td>{% endfor %}</tr>
+                {% endfor %}
+            </table>
+            {% if years | selectattr("eps_worked_out") | list %}
+                <p class="brand">* Worked out here as net income ÷ number of shares,
+                   as Yahoo doesn't give it for this company.</p>
+            {% endif %}
+        {% endif %}
+
+        {% if data.prices %}
+            <details>
+                <summary>Weekly closing prices</summary>
+                <table class="shop-table numbers">
+                    <tr><th>Week ending</th><th>Closing price</th></tr>
+                    {% for point in data.prices | reverse %}
+                        <tr><td>{{ point.date }}</td><td>{{ point.close | money(price_currency, true) }}</td></tr>
+                    {% endfor %}
+                </table>
+            </details>
+        {% endif %}
+
+        {% if data.summary %}
+            <h2>About the company</h2>
+            <p>{{ data.summary }}</p>
+        {% endif %}
+
+        <p class="brand">Source: Yahoo Finance. Amounts in rupees are in crore
+           (1 crore = 1,00,00,000 = 10 million). "–" means not available.
+           Saved here for up to a day. For learning only, not investment advice.</p>
+    {% endif %}
+{% endblock %}

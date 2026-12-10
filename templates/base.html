@@ -196,6 +196,24 @@
             text-align: right; font-variant-numeric: tabular-nums;   /* digits line up */
         }
         .ticker-list { line-height: 2.4; }
+        .chart .at-start { text-anchor: start; }
+        .chart .at-end { text-anchor: end; }
+        /* Price line: 2px line, a faint wash under it, a dot at the end. */
+        .line-path { fill: none; stroke: #0f7380; stroke-width: 2;
+                     stroke-linejoin: round; stroke-linecap: round; }
+        .line-area { fill: #0f7380; fill-opacity: 0.1; }
+        .line-dot { fill: #0f7380; stroke: white; stroke-width: 2; }
+        /* Hovering a week shows a thin line down the chart and a dot. */
+        .line-cross { stroke: rgba(0, 0, 0, 0.35); stroke-width: 1; }
+        .line-point .line-cross, .line-point .line-dot { opacity: 0; }
+        .line-point:hover .line-cross, .line-point:hover .line-dot { opacity: 1; }
+        /* US stocks | India stocks */
+        .market-tabs { display: flex; gap: 8px; margin: 0 0 8px; }
+        .market-tabs a {
+            padding: 6px 14px; border-radius: 999px; text-decoration: none;
+            background: rgba(255, 255, 255, 0.6); color: #1d1d1f; font-weight: 600;
+        }
+        .market-tabs a.current { background: #0f7380; color: white; }
 
         /* --- Phones: screens narrower than 700px --- */
         @media (max-width: 700px) {

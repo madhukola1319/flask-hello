@@ -460,6 +460,20 @@ class StockFacts(db.Model):
     fetched_at = db.Column(db.DateTime(timezone=True), nullable=False)
 
 
+class IndiaStock(db.Model):
+    """A saved copy of an Indian company's figures from Yahoo Finance, for
+    the India stocks page (so we don't ask Yahoo on every visit)."""
+    __tablename__ = "india_stocks"
+
+    id = db.Column(db.Integer, primary_key=True)
+    symbol = db.Column(db.String(30), nullable=False, unique=True)   # TCS.NS
+    name = db.Column(db.String(200), nullable=False)
+    exchange = db.Column(db.String(10), nullable=False)              # NSE / BSE
+    # {"price": ..., "years": [...], "prices": [...], ...} (see india.py)
+    data = db.Column(db.JSON, nullable=False)
+    fetched_at = db.Column(db.DateTime(timezone=True), nullable=False)
+
+
 # The order statuses, in order. The first item is what the database
 # stores; the second is what people see.
 ORDER_STATUSES = [

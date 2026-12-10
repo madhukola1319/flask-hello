@@ -24,12 +24,13 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from models import (db, Member, User, Category, Book,
                     CartItem, ProductCategory, Product, ProductCartItem,
                     Order, OrderItem, Review, ItemVideos, StockFacts,
-                    ORDER_STATUSES,
+                    IndiaStock, ORDER_STATUSES,
                     AWAITING_PAYMENT, add_starting_members)
 from products import fetch_products, save_products
 from youtube import (youtube_enabled, search_videos, pick_videos, main_title,
                      YouTubeError)
 import sec
+import india
 from emails import send_order_placed, send_status_changed
 from payments import (payments_enabled, create_checkout_session,
                       fetch_checkout_session, session_paid_for)
@@ -838,6 +839,123 @@ def stock_detail(ticker):
     except IntegrityError:
         db.session.rollback()                  # saved at the same moment by someone else
     return render_template("stock.html", stock=stock, data=data)
+
+
+# --- India stocks (prices and financials from Yahoo Finance) -------------------------
+
+# Prices change every day, so a saved copy is kept for a day only.
+INDIA_KEPT_FOR = timedelta(days=1)
+POPULAR_INDIA = ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS",
+                 "ICICIBANK.NS", "BHARTIARTL.NS", "ITC.NS", "SBIN.NS"]
+
+
+def indian_grouping(whole):
+    """Digits grouped the Indian way: 1057219 -> "10,57,219"
+    (the last three digits, then pairs)."""
+    text = str(whole)
+    head, tail = text[:-3], text[-3:]
+    groups = []
+    while len(head) > 2:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    if head:
+        groups.insert(0, head)
+    return ",".join(groups + [tail])
+
+
+@app.template_filter("inr")
+def inr(amount, exact=False):
+    """Rupees, as Indian finance pages write them: big amounts in crore
+    (1 crore = 1,00,00,000): 10572190000000 -> "₹10,57,219 Cr".
+    exact=True (share prices): 2670.1 -> "₹2,670.10"."""
+    if amount is None:
+        return "–"
+    sign = "-" if amount < 0 else ""
+    amount = abs(amount)
+    if not exact and amount >= 1e9:               # 100 crore and up
+        return f"{sign}₹{indian_grouping(round(amount / 1e7))} Cr"
+    if not exact and amount >= 1e7:
+        return f"{sign}₹{amount / 1e7:.1f} Cr"
+    whole, paise = f"{amount:.2f}".split(".")
+    return f"{sign}₹{indian_grouping(int(whole))}.{paise}"
+
+
+@app.template_filter("money")
+def money(amount, currency="USD", exact=False):
+    """An amount in its own currency: rupees in crore, dollars as "$416.2B".
+    (Infosys, for one, reports its results in US dollars.)"""
+    if currency == "INR":
+        return inr(amount, exact)
+    if exact and amount is not None:
+        return f"${amount:,.2f}" if currency == "USD" else f"{amount:,.2f} {currency}"
+    text = usd(amount)
+    return text if currency == "USD" or amount is None else f"{text.replace('$', '')} {currency}"
+
+
+def is_fresh(saved, kept_for):
+    fetched_at = saved.fetched_at
+    if fetched_at.tzinfo is None:          # SQLite forgets the time zone
+        fetched_at = fetched_at.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - fetched_at < kept_for
+
+
+@app.route("/india-stocks")
+def india_stocks():
+    q = read_search()
+    found, error = [], None
+    if q:
+        try:
+            found = india.search_companies(q)
+        except india.IndiaError as problem:
+            app.logger.warning("Yahoo search failed: %s", problem)
+            error = f"Sorry, the search didn't work: {problem}."
+        # Typed a symbol (TCS, or TCS.BO)? Go straight to its page.
+        symbol = india.normalise_symbol(q)
+        if any(company["symbol"] == symbol for company in found):
+            return redirect(url_for("india_stock_detail", symbol=symbol))
+    recent = IndiaStock.query.order_by(IndiaStock.fetched_at.desc()).limit(12).all()
+    return render_template("india_stocks.html", q=q, found=found, error=error,
+                           popular=POPULAR_INDIA, recent=recent)
+
+
+@app.route("/india-stocks/<string:symbol>")
+def india_stock_detail(symbol):
+    if symbol != symbol.upper() or "." not in symbol:
+        # /india-stocks/tcs -> /india-stocks/TCS.NS (the NSE unless .BO is given)
+        return redirect(url_for("india_stock_detail", symbol=india.normalise_symbol(symbol)))
+    if not india.SYMBOL_PATTERN.match(symbol):
+        abort(404)
+    saved = IndiaStock.query.filter_by(symbol=symbol).first()
+    if saved is not None and is_fresh(saved, INDIA_KEPT_FOR):
+        return render_template("india_stock.html", stock=saved, data=saved.data)
+
+    # Not saved, or over a day old: ask Yahoo.
+    try:
+        data = india.company_financials(symbol)
+    except india.IndiaError as problem:
+        app.logger.warning("Yahoo data for %s failed: %s", symbol, problem)
+        if saved is not None:                  # an old copy beats nothing
+            flash("Showing saved figures: Yahoo Finance couldn't be reached just now.")
+            return render_template("india_stock.html", stock=saved, data=saved.data)
+        return render_template("india_stock.html", stock=None, symbol=symbol,
+                               error=str(problem)), 503
+    if data is None:
+        abort(404)
+
+    if saved is None:
+        saved = IndiaStock(symbol=symbol)
+        db.session.add(saved)
+    saved.name = data["name"][:200]
+    saved.exchange = data["exchange"]
+    saved.data = data
+    saved.fetched_at = datetime.now(timezone.utc)
+    # What the page shows, read before saving (a failed save empties "saved").
+    stock = {"symbol": symbol, "name": saved.name, "exchange": saved.exchange}
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()                  # saved at the same moment by someone else
+    return render_template("india_stock.html", stock=stock, data=data)
 
 
 # --- Favourites -----------------------------------------------------------------

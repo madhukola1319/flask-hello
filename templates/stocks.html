@@ -3,7 +3,8 @@
 {% block title %}Stocks{% endblock %}
 
 {% block content %}
-    <h1>Stocks</h1>
+    {% set market = "us" %}{% include "_market_tabs.html" %}
+    <h1>US stocks</h1>
     <p>Company financials for US-listed companies, from the yearly reports
        (10-K) they file with the <a href="https://www.sec.gov/edgar/search/" target="_blank" rel="noopener">SEC</a>.
        For learning only, not investment advice.</p>

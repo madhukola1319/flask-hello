@@ -1,0 +1,6 @@
+{# The two stock markets, as tabs at the top of the Stocks pages.
+       {% include "_market_tabs.html" %}   with "market" set to "us" or "india" #}
+<div class="market-tabs" role="navigation" aria-label="Stock market">
+    <a href="{{ url_for('stocks') }}" {% if market == "us" %}class="current" aria-current="page"{% endif %}>US stocks</a>
+    <a href="{{ url_for('india_stocks') }}" {% if market == "india" %}class="current" aria-current="page"{% endif %}>India stocks</a>
+</div>
