@@ -23,11 +23,13 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from models import (db, Member, User, Category, Book,
                     CartItem, ProductCategory, Product, ProductCartItem,
-                    Order, OrderItem, Review, ItemVideos, ORDER_STATUSES,
+                    Order, OrderItem, Review, ItemVideos, StockFacts,
+                    ORDER_STATUSES,
                     AWAITING_PAYMENT, add_starting_members)
 from products import fetch_products, save_products
 from youtube import (youtube_enabled, search_videos, pick_videos, main_title,
                      YouTubeError)
+import sec
 from emails import send_order_placed, send_status_changed
 from payments import (payments_enabled, create_checkout_session,
                       fetch_checkout_session, session_paid_for)
@@ -737,6 +739,105 @@ def delete_review(review_id):
     db.session.commit()
     flash("The review was deleted.")
     return redirect(item_page(kind, item_id))
+
+
+# --- Stocks (company financials from the SEC) ----------------------------------------
+
+STOCK_FACTS_KEPT_FOR = timedelta(days=7)
+POPULAR_TICKERS = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "JPM"]
+
+
+@app.template_filter("usd")
+def usd(amount):
+    """Big amounts made readable: 394328000000 -> "$394.3B".
+    None (not reported) -> "–". Negative numbers keep their minus sign."""
+    if amount is None:
+        return "–"
+    sign = "-" if amount < 0 else ""
+    amount = abs(amount)
+    for size, letter in ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if amount >= size:
+            return f"{sign}${amount / size:.1f}{letter}"
+    return f"{sign}${amount:,.0f}"
+
+
+@app.template_filter("count_short")
+def count_short(number):
+    """14840390000 -> "14.84B" (for numbers of shares)."""
+    if number is None:
+        return "–"
+    for size, letter in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if abs(number) >= size:
+            return f"{number / size:.2f}{letter}"
+    return f"{number:,}"
+
+
+@app.route("/stocks")
+def stocks():
+    q = read_search()
+    found, error = [], None
+    if q:
+        try:
+            found = sec.search_companies(q)
+        except sec.SECError as problem:
+            app.logger.warning("SEC search failed: %s", problem)
+            error = "The SEC's company list couldn't be loaded just now. Please try again."
+        # Typed an exact ticker (AAPL)? Go straight to its page.
+        if found and found[0]["ticker"] == q.upper():
+            return redirect(url_for("stock_detail", ticker=found[0]["ticker"]))
+    recent = StockFacts.query.order_by(StockFacts.fetched_at.desc()).limit(12).all()
+    return render_template("stocks.html", q=q, found=found, error=error,
+                           popular=POPULAR_TICKERS, recent=recent)
+
+
+@app.route("/stocks/<string:ticker>")
+def stock_detail(ticker):
+    ticker = ticker.upper()
+    if not sec.TICKER_PATTERN.match(ticker):
+        abort(404)
+    saved = StockFacts.query.filter_by(ticker=ticker).first()
+    now = datetime.now(timezone.utc)
+    if saved is not None:
+        fetched_at = saved.fetched_at
+        if fetched_at.tzinfo is None:          # SQLite forgets the time zone
+            fetched_at = fetched_at.replace(tzinfo=timezone.utc)
+        if now - fetched_at < STOCK_FACTS_KEPT_FOR:
+            return render_template("stock.html", stock=saved, data=saved.data)
+
+    # Not saved, or over a week old: ask the SEC.
+    try:
+        company = sec.find_company(ticker)
+        if company is None:
+            abort(404)
+        data = sec.company_financials(company)
+    except sec.SECError as problem:
+        app.logger.warning("SEC data for %s failed: %s", ticker, problem)
+        if saved is not None:                  # an old copy beats nothing
+            flash("Showing saved figures: the SEC couldn't be reached just now.")
+            return render_template("stock.html", stock=saved, data=saved.data)
+        return render_template("stock.html", stock=None, ticker=ticker,
+                               error=str(problem)), 503
+
+    # One row per company (cik): GOOGL and GOOG share Alphabet's row.
+    cik = int(company["cik"])
+    if saved is None:
+        saved = StockFacts.query.filter_by(cik=cik).first()
+    if saved is None:
+        saved = StockFacts(cik=cik)
+        db.session.add(saved)
+    saved.ticker = company["ticker"]
+    saved.name = data["name"][:200]
+    saved.exchange = company.get("exchange")
+    saved.data = data
+    saved.fetched_at = now
+    # What the page shows, read before saving (a failed save empties "saved").
+    stock = {"ticker": saved.ticker, "name": saved.name,
+             "exchange": saved.exchange, "cik": cik}
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()                  # saved at the same moment by someone else
+    return render_template("stock.html", stock=stock, data=data)
 
 
 # --- Favourites -----------------------------------------------------------------

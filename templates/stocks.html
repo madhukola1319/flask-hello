@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %}Stocks{% endblock %}
+
+{% block content %}
+    <h1>Stocks</h1>
+    <p>Company financials for US-listed companies, from the yearly reports
+       (10-K) they file with the <a href="https://www.sec.gov/edgar/search/" target="_blank" rel="noopener">SEC</a>.
+       For learning only, not investment advice.</p>
+
+    {# /stocks?q=apple  An exact ticker (AAPL) opens the company straight away. #}
+    <form method="get" action="{{ url_for('stocks') }}">
+        <input name="q" value="{{ q }}" placeholder="Ticker or company, e.g. AAPL or Apple" maxlength="100" autofocus>
+        <button type="submit">Search</button>
+    </form>
+
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+    {% if q and not error %}
+        <p>{{ found | length }} {{ "company" if found | length == 1 else "companies" }} matching "{{ q }}"{{ " (first 20)" if found | length == 20 }}</p>
+        {% if found %}
+            <table class="shop-table">
+                <tr><th>Ticker</th><th>Company</th><th>Exchange</th></tr>
+                {% for company in found %}
+                    <tr><td><a href="{{ url_for('stock_detail', ticker=company.ticker) }}"><strong>{{ company.ticker }}</strong></a></td>
+                        <td>{{ company.name }}</td><td>{{ company.exchange or "–" }}</td></tr>
+                {% endfor %}
+            </table>
+        {% endif %}
+    {% endif %}
+
+    <h2>Popular</h2>
+    <p class="ticker-list">
+        {% for ticker in popular %}
+            <a class="cart-button" href="{{ url_for('stock_detail', ticker=ticker) }}">{{ ticker }}</a>
+        {% endfor %}
+    </p>
+
+    {% if recent %}
+        <h2>Recently viewed</h2>
+        <p class="ticker-list">
+            {% for stock in recent %}
+                <a href="{{ url_for('stock_detail', ticker=stock.ticker) }}"><strong>{{ stock.ticker }}</strong> {{ stock.name }}</a>{{ " · " if not loop.last }}
+            {% endfor %}
+        </p>
+    {% endif %}
+{% endblock %}

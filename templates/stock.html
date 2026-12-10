@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_bar_chart.html" import bar_chart %}
+
+{% block title %}{{ stock.ticker if stock else ticker }} · Stocks{% endblock %}
+
+{% block content %}
+    <p><a href="{{ url_for('stocks') }}">Stocks</a> › {{ stock.ticker if stock else ticker }}</p>
+
+    {% if not stock %}
+        <h1>{{ ticker }}</h1>
+        <p class="error">Sorry, this company's figures couldn't be loaded: {{ error }}.</p>
+    {% else %}
+        <h1>{{ stock.name }}</h1>
+        <p><span class="status status-placed">{{ stock.ticker }}</span>
+           {% if stock.exchange %}{{ stock.exchange }} · {% endif %}
+           SEC number (CIK) {{ stock.cik }} ·
+           <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK={{ '%010d' | format(stock.cik) }}&amp;type=10-K"
+              target="_blank" rel="noopener">Filings on EDGAR</a></p>
+
+        {% set years = data.years %}
+        {% if not years %}
+            <p>The SEC has no yearly figures for this company in the standard
+               format (some funds and foreign companies report differently).</p>
+        {% else %}
+            {% set latest = years[-1] %}
+            {# A few headline numbers for the latest year. #}
+            <div class="stat-row">
+                <div class="stat"><span class="stat-label">Revenue (FY{{ latest.end[:4] }})</span>
+                     <span class="stat-value">{{ latest.revenue | usd }}</span></div>
+                <div class="stat"><span class="stat-label">Net income</span>
+                     <span class="stat-value">{{ latest.net_income | usd }}</span></div>
+                <div class="stat"><span class="stat-label">Earnings per share</span>
+                     <span class="stat-value">{{ "$%.2f" | format(latest.eps) if latest.eps is not none else "–" }}</span></div>
+                <div class="stat"><span class="stat-label">Shares outstanding</span>
+                     <span class="stat-value">{{ data.shares | count_short }}</span></div>
+            </div>
+
+            <div class="chart-row">
+                {{ bar_chart("Revenue", years, "revenue") }}
+                {{ bar_chart("Net income", years, "net_income") }}
+            </div>
+
+            {# Every number, for reading exactly (and for screen readers). #}
+            <table class="shop-table numbers">
+                <tr><th>Fiscal year ending</th>
+                    {% for year in years %}<th>{{ year.end }}</th>{% endfor %}</tr>
+                {% for key, label in [("revenue", "Revenue"), ("operating_income", "Operating income"),
+                                      ("net_income", "Net income")] %}
+                    <tr><td>{{ label }}</td>{% for year in years %}<td>{{ year[key] | usd }}</td>{% endfor %}</tr>
+                {% endfor %}
+                <tr><td>Net margin</td>
+                    {% for year in years %}<td>{{ "%.1f%%" | format(100 * year.net_income / year.revenue) if year.revenue and year.net_income is not none else "–" }}</td>{% endfor %}</tr>
+                <tr><td>Revenue growth</td>
+                    {% for year in years %}<td>{% if not loop.first and year.revenue and years[loop.index0 - 1].revenue %}{{ "%+.1f%%" | format(100 * (year.revenue / years[loop.index0 - 1].revenue - 1)) }}{% else %}–{% endif %}</td>{% endfor %}</tr>
+                <tr><td>Earnings per share (diluted)</td>
+                    {% for year in years %}<td>{{ "$%.2f" | format(year.eps) if year.eps is not none else "–" }}</td>{% endfor %}</tr>
+                {% for key, label in [("assets", "Total assets"), ("liabilities", "Total liabilities"),
+                                      ("equity", "Shareholders' equity"), ("cash", "Cash")] %}
+                    <tr><td>{{ label }}</td>{% for year in years %}<td>{{ year[key] | usd }}</td>{% endfor %}</tr>
+                {% endfor %}
+            </table>
+        {% endif %}
+
+        <p class="brand">Source: SEC EDGAR, as reported by the company in its
+           yearly 10-K filings{{ "; shares as of " ~ data.shares_date if data.shares_date }}.
+           "–" means not reported under the usual name. Saved here for up to a
+           week. For learning only, not investment advice.</p>
+    {% endif %}
+{% endblock %}

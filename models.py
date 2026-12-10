@@ -442,6 +442,24 @@ class ItemVideos(db.Model):
     search = db.Column(db.String(300), nullable=True)
 
 
+# --- Stocks (SEC EDGAR) ------------------------------------------------------------
+# A company's figures as boiled down by sec.company_financials, saved so
+# the next visitor doesn't download the SEC's multi-megabyte file again.
+# Refreshed after a week (companies report yearly figures once a year).
+
+class StockFacts(db.Model):
+    __tablename__ = "stock_facts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    cik = db.Column(db.Integer, nullable=False, unique=True)   # SEC's number
+    ticker = db.Column(db.String(12), nullable=False, index=True)
+    name = db.Column(db.String(200), nullable=False)
+    exchange = db.Column(db.String(30), nullable=True)
+    # {"years": [{"end": "2025-09-27", "revenue": ..., ...}], "shares": ...}
+    data = db.Column(db.JSON, nullable=False)
+    fetched_at = db.Column(db.DateTime(timezone=True), nullable=False)
+
+
 # The order statuses, in order. The first item is what the database
 # stores; the second is what people see.
 ORDER_STATUSES = [

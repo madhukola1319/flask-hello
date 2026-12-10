@@ -171,6 +171,32 @@
         .video-title a { color: inherit; font-weight: 600; text-decoration: none; }
         .video-title a:hover { text-decoration: underline; }
 
+        /* --- Stocks: headline numbers and charts --- */
+        .stat-row { display: flex; gap: 12px; flex-wrap: wrap; margin: 16px 0; }
+        .stat {
+            background: rgba(255, 255, 255, 0.75); border-radius: 10px;
+            padding: 10px 16px; min-width: 150px;
+        }
+        .stat-label { display: block; color: #555; font-size: 12px; }
+        .stat-value { display: block; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
+        .chart-row { display: flex; gap: 16px; flex-wrap: wrap; }
+        .chart {
+            margin: 0; flex: 1 1 320px; max-width: 520px;
+            background: rgba(255, 255, 255, 0.75); border-radius: 10px; padding: 10px 12px 4px;
+        }
+        .chart figcaption { font-weight: 600; }
+        .chart svg { width: 100%; height: auto; display: block; }
+        .chart-bar path { fill: #0f7380; }
+        .chart-bar:hover path { fill: #0b5560; }
+        .chart-hit { fill: transparent; }
+        .chart-zero { stroke: rgba(0, 0, 0, 0.25); stroke-width: 1; }
+        .chart-year { fill: #555; font-size: 12px; text-anchor: middle; }
+        .chart-value { fill: #1d1d1f; font-size: 13px; font-weight: 600; text-anchor: middle; }
+        .numbers td:not(:first-child), .numbers th:not(:first-child) {
+            text-align: right; font-variant-numeric: tabular-nums;   /* digits line up */
+        }
+        .ticker-list { line-height: 2.4; }
+
         /* --- Phones: screens narrower than 700px --- */
         @media (max-width: 700px) {
             /* The menu's two halves stack, and links wrap onto new lines. */
@@ -257,6 +283,7 @@
         <span>
             <a href="{{ url_for('books') }}">Books</a> |
             <a href="{{ url_for('products') }}">Products</a> |
+            <a href="{{ url_for('stocks') }}">Stocks</a> |
             <a href="{{ url_for('members') }}">Members</a>
         </span>
         <span>

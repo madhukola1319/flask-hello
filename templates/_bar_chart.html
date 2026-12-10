@@ -1,0 +1,58 @@
+{# A small bar chart of one figure over the years, drawn as SVG (shapes
+   the browser draws; no chart library needed).
+       {% from "_bar_chart.html" import bar_chart %}
+       {{ bar_chart("Revenue", years, "revenue") }}
+   years: [{"end": "2025-09-27", "revenue": 416161000000, ...}, ...]
+   One figure per chart (never two scales in one chart). Bars grow from a
+   zero line, so a loss goes below it. Only the latest bar has its value
+   written on it; hovering any bar shows its value, and the table under
+   the charts has every number. #}
+
+{% macro bar_chart(title, years, key) %}
+    {% set W, H = 480, 210 %}
+    {% set left, right, top, bottom = 8, 8, 26, 176 %}
+    {% set values = years | map(attribute=key) | list %}
+    {% set known = values | reject("none") | list %}
+    {% if known %}
+        {% set high = [0, known | max] | max %}
+        {% set low = [0, known | min] | min %}
+        {% set span = (high - low) or 1 %}
+        {# y for a value: high is at the top, low at the bottom. #}
+        {% set zero_y = (top + (high - 0) / span * (bottom - top)) | round(1) %}
+        {% set slot = (W - left - right) / (years | length) %}
+        {% set bar_w = ([slot * 0.56, 56] | min) | round(1) %}
+        <figure class="chart">
+            <figcaption>{{ title }}</figcaption>
+            <svg viewBox="0 0 {{ W }} {{ H }}" role="img"
+                 aria-label="{{ title }} by fiscal year, in the table below">
+                {# The zero line: quiet grey, behind the bars. #}
+                <line x1="{{ left }}" x2="{{ W - right }}" y1="{{ zero_y }}" y2="{{ zero_y }}" class="chart-zero"></line>
+                {% for year in years %}
+                    {% set value = year[key] %}
+                    {% set x = (left + slot * loop.index0 + (slot - bar_w) / 2) | round(1) %}
+                    {% set label = "FY" ~ year.end[:4] %}
+                    {% if value is not none %}
+                        {% set y = (top + (high - value) / span * (bottom - top)) | round(1) %}
+                        {% set h = (zero_y - y) | abs %}
+                        {% set r = [4, h] | min %}
+                        <g class="chart-bar">
+                            <title>{{ label }} (year to {{ year.end }}): {{ value | usd }}</title>
+                            {# Rounded at the data end only; flat on the zero line. #}
+                            {% if value >= 0 %}
+                                <path d="M{{ x }},{{ zero_y }} V{{ y + r }} Q{{ x }},{{ y }} {{ x + r }},{{ y }} H{{ x + bar_w - r }} Q{{ x + bar_w }},{{ y }} {{ x + bar_w }},{{ y + r }} V{{ zero_y }} Z"></path>
+                            {% else %}
+                                <path d="M{{ x }},{{ zero_y }} V{{ y - r }} Q{{ x }},{{ y }} {{ x + r }},{{ y }} H{{ x + bar_w - r }} Q{{ x + bar_w }},{{ y }} {{ x + bar_w }},{{ y - r }} V{{ zero_y }} Z"></path>
+                            {% endif %}
+                            {# A bigger invisible box, so the hover is easy to hit. #}
+                            <rect x="{{ left + slot * loop.index0 }}" y="{{ top - 20 }}" width="{{ slot }}" height="{{ bottom - top + 20 }}" class="chart-hit"></rect>
+                        </g>
+                        {% if loop.last %}
+                            <text x="{{ x + bar_w / 2 }}" y="{{ y - 7 if value >= 0 else y + 15 }}" class="chart-value">{{ value | usd }}</text>
+                        {% endif %}
+                    {% endif %}
+                    <text x="{{ left + slot * loop.index0 + slot / 2 }}" y="{{ H - 12 }}" class="chart-year">{{ label }}</text>
+                {% endfor %}
+            </svg>
+        </figure>
+    {% endif %}
+{% endmacro %}
