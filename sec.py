@@ -59,7 +59,7 @@ def user_agent():
     agent = os.environ.get("SEC_USER_AGENT", "").strip()
     if not agent:
         raise SECError("SEC_USER_AGENT is not set (the SEC asks every app "
-                       "for a name and contact email).")
+                       "for a name and contact email)")
     return agent
 
 
