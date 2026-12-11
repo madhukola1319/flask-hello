@@ -11,7 +11,7 @@ from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 from dotenv import load_dotenv
 from flask import (Flask, render_template, redirect, url_for, request,
-                   flash, abort, send_from_directory)
+                   flash, abort, send_from_directory, make_response)
 from flask_login import (LoginManager, login_user, logout_user,
                          login_required, current_user)
 from flask_migrate import Migrate, upgrade
@@ -31,6 +31,8 @@ from youtube import (youtube_enabled, search_videos, pick_videos, main_title,
                      YouTubeError)
 import sec
 import india
+from invoices import invoice_pdf, invoice_number
+from photos import make_thumbnail, PhotoError, MAX_UPLOAD_BYTES
 from emails import send_order_placed, send_status_changed
 from payments import (payments_enabled, create_checkout_session,
                       fetch_checkout_session, session_paid_for)
@@ -83,6 +85,9 @@ app.config["SQLALCHEMY_DATABASE_URI"] = database_url
 # pool_pre_ping checks a saved connection still works before using it.
 # Render closes connections that sit unused, so this avoids errors.
 app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
+# The biggest request Flask accepts: a 5 MB photo plus the rest of the form.
+# Anything bigger is stopped before it's read ("413 Content Too Large").
+app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + 1024 * 1024
 
 db.init_app(app)
 
@@ -271,7 +276,11 @@ def read_member_form():
     start and end."""
     return {"name": request.form.get("name", "").strip(),
             "email": request.form.get("email", "").strip(),
-            "bio": request.form.get("bio", "").strip()}
+            "bio": request.form.get("bio", "").strip(),
+            # A chosen photo file (empty filename = none chosen), and the
+            # "Remove photo" tick box.
+            "photo": request.files.get("photo"),
+            "remove_photo": request.form.get("remove_photo") == "1"}
 
 
 def member_form_values(member):
@@ -289,11 +298,26 @@ def save_member(member, form):
     is_new = member.id is None
     error = check_member(form["name"], form["email"], form["bio"])
 
+    # A new photo: checked and shrunk to a thumbnail before anything is saved.
+    thumbnail = None
+    upload = form.get("photo")
+    if not error and upload is not None and upload.filename:
+        try:
+            thumbnail = make_thumbnail(upload)
+        except PhotoError as problem:
+            error = str(problem)
+
     if not error:
         member.name = form["name"]
         # Empty boxes are saved as NULL ("no value") rather than "".
         member.email = form["email"] or None
         member.bio = form["bio"] or None
+        if thumbnail is not None:
+            member.photo = thumbnail
+            member.photo_updated_at = datetime.now(timezone.utc)
+        elif form.get("remove_photo"):
+            member.photo = None
+            member.photo_updated_at = None
         if is_new:
             db.session.add(member)
         try:
@@ -334,6 +358,70 @@ def edit_member(member_id):
         return render_template("member_form.html", member=member,
                                form=member_form_values(member))
     return save_member(member, read_member_form())
+
+
+@app.route("/members/<int:member_id>/photo.jpg")
+def member_photo(member_id):
+    """A member's photo. Its address includes ?v=<when it changed>, so the
+    browser can keep it for a year: a new photo gets a new address."""
+    member = db.get_or_404(Member, member_id)
+    if not member.has_photo or not member.photo:
+        abort(404)
+    response = make_response(member.photo)
+    response.headers["Content-Type"] = "image/jpeg"
+    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
+
+
+# --- My photo (the logged-in user's thumbnail, top right of every page) -------
+
+@app.route("/account/photo", methods=["GET", "POST"])
+@login_required
+def my_photo():
+    """Upload, change or remove your own photo."""
+    error = None
+    if request.method == "POST":
+        upload = request.files.get("photo")
+        if request.form.get("remove_photo") == "1":
+            current_user.photo = None
+            current_user.photo_updated_at = None
+            db.session.commit()
+            flash("Your photo was removed.")
+            return redirect(url_for("my_photo"))
+        if upload is None or not upload.filename:
+            error = "Please choose a photo first."
+        else:
+            try:
+                current_user.photo = make_thumbnail(upload)
+            except PhotoError as problem:
+                error = str(problem)
+            else:
+                current_user.photo_updated_at = datetime.now(timezone.utc)
+                db.session.commit()
+                flash("Your photo was saved.")
+                return redirect(url_for("my_photo"))
+    return render_template("my_photo.html", error=error), 400 if error else 200
+
+
+@app.route("/account/photo.jpg")
+@login_required
+def my_photo_file():
+    """Your own photo: only you can see it, so the browser may keep it but
+    shared caches may not ("private")."""
+    if not current_user.has_photo or not current_user.photo:
+        abort(404)
+    response = make_response(current_user.photo)
+    response.headers["Content-Type"] = "image/jpeg"
+    response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+    return response
+
+
+@app.errorhandler(413)
+def upload_too_big(error):
+    """A request over MAX_CONTENT_LENGTH (a huge photo): back to the form
+    with a message, instead of a bare error page."""
+    flash("That file is too big: photos can be at most 5 MB.")
+    return redirect(request.path)
 
 
 @app.route("/members/<int:member_id>/delete", methods=["POST"])
@@ -1265,6 +1353,22 @@ def order_detail(order_id):
     return render_template("order_detail.html", order=order,
                            statuses=ORDER_STATUSES,
                            payments_on=payments_enabled())
+
+
+@app.route("/orders/<int:order_id>/invoice.pdf")
+@login_required
+def order_invoice(order_id):
+    """The "Download invoice" button: a PDF, for paid orders only."""
+    order = own_order_or_404(order_id, admin_too=True)
+    if order.paid_at is None:
+        abort(404)
+    response = make_response(invoice_pdf(order))
+    response.headers["Content-Type"] = "application/pdf"
+    # "attachment": the browser saves the file instead of opening it.
+    response.headers["Content-Disposition"] = (
+        f'attachment; filename="{invoice_number(order)}.pdf"')
+    response.headers["Cache-Control"] = "private, no-store"   # it has an address on it
+    return response
 
 
 # --- Shop: card payments (Stripe test mode) -------------------------------------

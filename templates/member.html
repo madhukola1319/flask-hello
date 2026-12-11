@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% from "_avatar.html" import avatar %}
 
 {% block title %}{{ member.name }}{% endblock %}
 
 {% block content %}
-    <h1>Hello, {{ member.name }}!</h1>
+    <h1 class="member-name">{{ avatar(member, 96) }}<span>Hello, {{ member.name }}!</span></h1>
 
     {# "or" shows the text on the right when the value is empty (None). #}
     <p><b>Email:</b> {{ member.email or "not given" }}</p>

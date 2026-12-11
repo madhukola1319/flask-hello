@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_avatar.html" import avatar %}
 
 {% block title %}Members{% endblock %}
 
@@ -19,7 +20,7 @@
             border: 1px solid #ccc;
             padding: 6px 10px;
             text-align: left;
-            vertical-align: top;
+            vertical-align: middle;
         }
         /* Long bios wrap onto more lines instead of making the table huge. */
         .members-table .bio { max-width: 300px; }
@@ -56,7 +57,7 @@
             {% for m in members %}
                 <tr>
                     <td>{{ m.id }}</td>
-                    <td><a href="{{ url_for('getMember', name=m.name) }}">{{ m.name }}</a></td>
+                    <td><a class="member-name" href="{{ url_for('getMember', name=m.name) }}">{{ avatar(m) }}<span>{{ m.name }}</span></a></td>
                     <td>{{ m.email or "" }}{% if not m.email %}<span class="empty">–</span>{% endif %}</td>
                     <td>{{ m.joined_on.strftime("%d %b %Y") }}</td>
                     <td class="bio">{{ m.bio or "" }}{% if not m.bio %}<span class="empty">–</span>{% endif %}</td>

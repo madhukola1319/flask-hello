@@ -49,6 +49,7 @@
     {% elif order.paid_at %}
         <p>Paid by card on {{ order.paid_at.strftime("%d %b %Y, %H:%M") }}
            (Stripe test mode: no real money).</p>
+        <p><a class="cart-button" href="{{ url_for('order_invoice', order_id=order.id) }}">Download invoice (PDF)</a></p>
     {% endif %}
 
     <table class="shop-table">

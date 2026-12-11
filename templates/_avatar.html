@@ -1,0 +1,20 @@
+{# A member's round thumbnail: their photo, or their initials in a teal
+   circle if they haven't got one ("Ajay Kumar" -> AK, "Alice" -> A).
+       {% from "_avatar.html" import avatar %}
+       {{ avatar(member) }}          (36 pixels, for lists)
+       {{ avatar(member, 96) }}      (bigger, for the member's page)
+       {{ avatar(current_user, 28, own=true) }}   (the header, top right)
+   The photo's address ends in ?v=<when it changed>, so a new photo is
+   fetched afresh while an unchanged one comes from the browser's cache. #}
+{% macro avatar(member, size=36, own=false) %}
+    {# own=true: the logged-in user's own photo (see base.html). #}
+    {% set name = member.username if own else member.name %}
+    {% if member.has_photo %}
+        {% set version = member.photo_updated_at.strftime('%Y%m%d%H%M%S') %}
+        <img class="avatar" src="{{ url_for('my_photo_file', v=version) if own else url_for('member_photo', member_id=member.id, v=version) }}"
+             alt="Photo of {{ name }}" width="{{ size }}" height="{{ size }}" {% if not own %}loading="lazy"{% endif %}>
+    {% else %}
+        <span class="avatar avatar-initial" role="img" aria-label="{{ name }} (no photo)"
+              style="width: {{ size }}px; height: {{ size }}px; font-size: {{ (size * (0.45 if member.initials | length == 1 else 0.38)) | round | int }}px;">{{ member.initials }}</span>
+    {% endif %}
+{% endmacro %}

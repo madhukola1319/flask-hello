@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}My photo{% endblock %}
+
+{% block content %}
+    <style>
+        .photo-form label { display: block; margin-top: 10px; font-weight: bold; }
+        .photo-form button { margin-top: 12px; }
+        .photo-form .hint { margin: 4px 0 0; color: #555; font-size: 13px; }
+    </style>
+
+    <h1>My photo</h1>
+    <p class="member-name">{{ avatar(current_user, 128, own=true) }}
+       <span>This is the small picture in the top-right corner of every
+             page, next to "Log out". Only you can see it.</span></p>
+
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+    {# enctype="multipart/form-data": needed for the form to send a file. #}
+    <form method="post" class="photo-form" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="photo">{{ "Choose a new photo" if current_user.has_photo else "Choose a photo" }}</label>
+        <input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/gif" required>
+        <p class="hint">JPEG, PNG, WebP or GIF, up to 5 MB. It's cropped to a square from the middle.</p>
+        <button type="submit" class="primary-button">Save photo</button>
+    </form>
+
+    {% if current_user.has_photo %}
+        <form method="post" onsubmit="return confirm('Remove your photo?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="remove_photo" value="1">
+            <p><button type="submit">Remove my photo</button>
+               (your initials, {{ current_user.initials }}, are shown instead)</p>
+        </form>
+    {% endif %}
+{% endblock %}

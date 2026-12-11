@@ -5,12 +5,26 @@
 #   python -m flask --app hello db migrate -m "what changed"   <- writes one
 #   python -m flask --app hello db upgrade                     <- runs it
 
+import re
 from datetime import date
 
 from flask_login import UserMixin
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import func
+from sqlalchemy.orm import deferred
 from werkzeug.security import generate_password_hash, check_password_hash
+
+def initials_of(name):
+    """Initials for a round thumbnail without a photo: the first letters of
+    the first and last words ("Ajay Kumar" -> "AK", "madhu.kola" -> "MK"),
+    or one letter for a single word ("Alice" -> "A")."""
+    words = re.findall(r"[^\W_]+", name)      # runs of letters and digits
+    if not words:
+        return "?"
+    if len(words) == 1:
+        return words[0][:1].upper()
+    return (words[0][:1] + words[-1][:1]).upper()
+
 
 # "db" is our connection to the database. hello.py links it to the Flask app
 # with db.init_app(app).
@@ -46,6 +60,23 @@ class Member(db.Model):
     joined_on = db.Column(db.Date, nullable=False,
                           server_default=func.current_date())
 
+    # An optional photo: a small square JPEG (see photos.py), kept in the
+    # database because Render's free plan forgets uploaded files on every
+    # restart. deferred(): the picture's bytes are only loaded when used,
+    # so listing members doesn't fetch every photo.
+    photo = deferred(db.Column(db.LargeBinary, nullable=True))
+    # When the photo was last changed (empty = no photo). It goes in the
+    # photo's address (?v=...), so browsers fetch a changed photo afresh.
+    photo_updated_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    @property
+    def has_photo(self):
+        return self.photo_updated_at is not None
+
+    @property
+    def initials(self):
+        return initials_of(self.name)
+
     def __repr__(self):
         # How a Member looks when printed, e.g. <Member Alice>.
         return f"<Member {self.name}>"
@@ -70,6 +101,19 @@ class User(UserMixin, db.Model):
     # Admins can change order statuses. server_default: new users are not.
     is_admin = db.Column(db.Boolean, nullable=False,
                          server_default=db.false())
+
+    # The user's own photo, shown in the top-right corner of every page.
+    # The same as a member's photo (see Member.photo).
+    photo = deferred(db.Column(db.LargeBinary, nullable=True))
+    photo_updated_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    @property
+    def has_photo(self):
+        return self.photo_updated_at is not None
+
+    @property
+    def initials(self):
+        return initials_of(self.username)       # madhu.kola -> MK
 
     # The books in this user's cart, and the orders they have placed.
     cart_items = db.relationship("CartItem", back_populates="user",
